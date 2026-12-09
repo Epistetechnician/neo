@@ -28,7 +28,7 @@ def main() -> None:
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
 
-    vocab_size, d_model, rank_k = 16, 64, 4
+    vocab_size, d_model, rank_k = 16, 64, 16
     base = TinyCausalTransformer(
         vocab_size=vocab_size, d_model=d_model, n_heads=2, lora_rank=4, seed=seed
     )
@@ -43,7 +43,7 @@ def main() -> None:
 
     worker_seeds = [11, 12, 13, 14, 15]
     spec = {
-        "epoch_id": 604,
+        "epoch_id": 606,
         "d_out": vocab_size,
         "d_in": d_model,
         "basis_rank_k": rank_k,
@@ -65,9 +65,9 @@ def main() -> None:
         )
         m.load_state_dict(base.state_dict())
         x_b = torch.randint(0, vocab_size, (16, 8))
-        y_b = (x_b + 3 + (i % 2)) % vocab_size
+        y_b = (x_b + 3) % vocab_size  # shared objective across all honest workers
         delta, _ = train_lora_head_nullspace_epoch(
-            m, x_b, y_b, basis=basis, steps=10, lr=0.1, use_muon=True
+            m, x_b, y_b, basis=basis, steps=30, lr=0.1, use_muon=True
         )
         with torch.no_grad():
             _, h_w = m(task_a_ids)

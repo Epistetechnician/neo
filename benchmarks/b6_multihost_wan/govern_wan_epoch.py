@@ -79,12 +79,12 @@ def main() -> None:
     with torch.no_grad():
         cand.lm_head.w0.add_(torch.from_numpy(consensus).float())
 
-    # GENUINE paired holdout: mixture of offsets (+3,+4,+5); per-item diffs in {-1,0,1}
+    # GENUINE paired holdout: shared objective (offset +3); per-item diffs in {-1,0,1}
     gen = torch.Generator().manual_seed(77777)  # sealed holdout gen, disjoint from train shards
     diffs, core_diffs = [], []
     for _ in range(N_HOLDOUT):
         x = torch.randint(0, vocab_size, (1, 8), generator=gen)
-        off = [3, 4, 5][int(torch.randint(0, 3, (1,), generator=gen))]
+        off = 3  # shared objective
         y = (x + off) % vocab_size
         with torch.no_grad():
             lb, _ = base(x)

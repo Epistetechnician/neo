@@ -41,7 +41,8 @@ def train_and_submit(spec: dict, worker_seed: int, nonce_byte: int, coordinator_
 
     seed = 601  # must match the base model genesis seed used by all other workers
     torch.manual_seed(seed)
-    vocab_size, d_model, rank_k = 16, 64, 4
+    vocab_size, d_model = 16, 64
+    rank_k = spec["basis_rank_k"]
     kw = dict(vocab_size=vocab_size, d_model=d_model, n_heads=2, lora_rank=4, seed=seed)
     base = TinyCausalTransformer(**kw)
     task_a_ids = torch.randint(0, vocab_size, (12, 8))
@@ -54,9 +55,9 @@ def train_and_submit(spec: dict, worker_seed: int, nonce_byte: int, coordinator_
     m.load_state_dict(base.state_dict())
     gen = torch.Generator().manual_seed(5501)  # Modal worker's own data shard
     x_b = torch.randint(0, vocab_size, (16, 8), generator=gen)
-    y_b = (x_b + 5) % vocab_size
+    y_b = (x_b + 3) % vocab_size  # shared objective, own data shard
     delta, _ = train_lora_head_nullspace_epoch(
-        m, x_b, y_b, basis=basis, steps=10, lr=0.1, use_muon=True
+        m, x_b, y_b, basis=basis, steps=30, lr=0.1, use_muon=True
     )
     with torch.no_grad():
         _, h_w = m(task_a_ids)
@@ -104,7 +105,7 @@ def main() -> None:
     spec = json.load(open("benchmarks/b6_multihost_wan/epoch_workspace/mesh_spec.json"))
     result = train_and_submit.remote(
         spec, worker_seed=14, nonce_byte=24,
-        coordinator_addr="tgqbwu7hszgbg0.r497.modal.host:443",
+        coordinator_addr="ljlyreqq4k94ne.r488.modal.host:443",
     )
     print(result["stdout"])
     if result["returncode"] != 0:

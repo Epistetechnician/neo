@@ -61,7 +61,7 @@ def serve(spec: dict, expected_peers: int) -> dict:
 @app.local_entrypoint()
 def main() -> None:
     spec = json.load(open("benchmarks/b6_multihost_wan/epoch_workspace/mesh_spec.json"))
-    result = serve.remote(spec, expected_peers=6)
+    result = serve.remote(spec, expected_peers=5)
     out = "benchmarks/b6_multihost_wan/epoch_workspace/modal_coordinator_result.json"
     with open(out, "w") as f:
         json.dump(result, f, indent=2)

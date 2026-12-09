@@ -1,6 +1,6 @@
 """Modal cloud mesh worker: trains a tiny-transformer LoRA delta in a Modal datacenter
 and submits it over the public internet through the Tailscale funnel TCP ingress
-(tcp://1y1fvx6a7x2fmi.r505.modal.host:443) to the neo_mesh_coordinator on the home rpi5.
+(tcp://727gh7r39q55gs.r502.modal.host:443) to the neo_mesh_coordinator on the home rpi5.
 This is the genuine geographically-distributed WAN leg of the L3 epoch."""
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ def main() -> None:
     spec = json.load(open("benchmarks/b6_multihost_wan/epoch_workspace/mesh_spec.json"))
     result = train_and_submit.remote(
         spec, worker_seed=14, nonce_byte=24,
-        coordinator_addr="1y1fvx6a7x2fmi.r505.modal.host:443",
+        coordinator_addr="20bfby0s777o0s.r487.modal.host:443",
     )
     print(result["stdout"])
     if result["returncode"] != 0:

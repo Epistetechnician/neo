@@ -1,0 +1,65 @@
+{
+  "milestone": "clean WAN epoch: all four honest worker admissions distinct and genuine, including the Modal datacenter cloud worker, over public-internet TLS to a Modal-hosted coordinator - no replay accounting",
+  "epoch_id": 603,
+  "transport": "TLS (rustls client, webpki-roots cert validation) -> public modal.host tunnel -> coordinator in Modal container. Host inference: DNS name = TLS, IP literal = plaintext.",
+  "tunnel_url": "https://20bfby0s777o0s.r487.modal.host",
+  "admitted_count": 4,
+  "post_merge_orth_leak_sq": 1.3573100365271381e-34,
+  "candidate_weights_root": "7733f64211e9aa876b2e228c4b84fe47ebd8b0c89f314a45852a2129946ec4f0",
+  "consensus_delta_norm": 0.24690878043239398,
+  "outer_step_delta_norm": 0.41974492673507,
+  "clip_radius_rho": 0.6189036403499066,
+  "clipped_worker_ids": [],
+  "assumption_tier": "T1LatticePq",
+  "genuine_wan_admissions": [
+    {
+      "seed": 11,
+      "host": "MacBook (home LAN)",
+      "path": "public internet TLS -> Modal datacenter",
+      "result": "accepted"
+    },
+    {
+      "seed": 12,
+      "host": "MacBook (home LAN)",
+      "path": "public internet TLS -> Modal datacenter",
+      "result": "accepted"
+    },
+    {
+      "seed": 13,
+      "host": "MacBook (home LAN)",
+      "path": "public internet TLS -> Modal datacenter",
+      "result": "accepted"
+    },
+    {
+      "seed": 14,
+      "host": "Modal cloud container (datacenter CPU)",
+      "path": "trained in datacenter with own data shard (generator 5501, offset +5), submitted WAN-internally to tunnel",
+      "result": "accepted - first cloud-worker admission in any Neo WAN epoch"
+    }
+  ],
+  "rejections": [
+    {
+      "seed": 15,
+      "attack": "Byzantine span(Q) poison + lying scalar + poisoned wiregate activations",
+      "result": "rejected at pre-admission gate: ErrSemanticFirewall over WAN"
+    },
+    {
+      "attack": "forged-handshake rogue (fired post-epoch-close)",
+      "result": "connection reset by peer - fail-closed (coordinator post-epoch or PQ-handshake rejection, either way no unauthenticated protocol progress)"
+    }
+  ],
+  "improvements_over_epoch_602": [
+    "seed 14 (Modal cloud worker) registered in the epoch spec - admitted rather than ErrAuthOrGrant",
+    "no replay needed: expected-peers=5 satisfied by exactly the 5 registered workers (4 honest + 1 byzantine)",
+    "admitted_count=4 corresponds to 4 distinct genuine worker admissions"
+  ],
+  "honest_limitations": [
+    "single owner controls all hosts; multi-owner L3 not claimed",
+    "rpi5 absent this run: torch unavailable in rpi5 python envs (regression from epoch 602); all WAN admissions proven from Mac + Modal instead",
+    "tiny model (vocab 16, d_model 64): scale evidence remains the KG-4 Qwen3-8B H100 receipts, not this epoch",
+    "wiregate cosines remain degenerate (frozen trunk -> identical hidden states); wiregate axis non-discriminating in this regime",
+    "epoch terminates at aggregation; not yet wired into the EB+MDL promotion gate or NeoCommonsEscrowV2 settlement",
+    "rogue probe fired after epoch close, so its reset is ambiguous between post-epoch coordinator state and handshake rejection; unambiguous rogue rejection evidence remains in epoch 602 and loopback tests"
+  ],
+  "wan_transport_verdict": "PROVEN and clean: 4 distinct workers admitted over genuine public-internet TLS into a datacenter-hosted coordinator, including the first admitted datacenter-trained cloud worker; Byzantine rejection enforced identically over WAN"
+}

@@ -1,0 +1,73 @@
+{
+  "network": "base-sepolia",
+  "chain_id": 84532,
+  "contract": "NeoCommonsEscrowV2",
+  "governor_free": true,
+  "escrow_v2_address": "0x15E0703F91866fb9d16A0776197D58a5470D0EdE",
+  "deploy_tx": "0x177f0eaa6add875f1e8487b29c1d6bb02a56ea4a209bc184389c2d361e0b981d",
+  "proposer_eoa": "0x07C74b97916D59509e709A2beB54bA7440D54Df7",
+  "challenger_eoa": "0xc4456296b8F4A44f2AD3469269Eb0ec52C94fAA8",
+  "distinct_eoas_verified": true,
+  "challenger_fund_tx": "0x5be8c049907366c337691fd2f35f290a21a91afa4518ee6e66cca7d9df992f00",
+  "proposer_bond_tx": "0xb36e1b7920d80922397687676e7ca9a84c79bb8456baab53b8a65cf959d0bff6",
+  "part_a_permissionless_settlement": {
+    "epoch_id": 310,
+    "propose_tx_by_proposer": "0xfc5d260cdfdabab8bf033c0657538645052055f5ef8f8a45134b4a8611edc8aa",
+    "finalize_tx_by_independent_challenger": "0xee1047cbad6a0e41b1248b2524269de01850765743625e9191e26eb7111a7e8e",
+    "candidate_weights_root": "0xad184f42f82fb6a82b241efceb114401013bd8c096a889ee502b3b71b5477f0c",
+    "holdout_ledger_head": "0x019f635dae72e50e62bb251c7ab5c5191a12e8d8f5e1e94e41834388ab617fd5",
+    "bundle_zk_digest": "0x073a9f425cdda5a8226ad71b9759a87f446c8190dc3bc1dd2af605b002b30dfc",
+    "freivalds_epoch_root": "0x68465984724586dc83dc665dc3df1598daaf85dcb65ebb889c991fe5218d96aa",
+    "worker_payouts_wei": [
+      1205000000000,
+      1227500000000,
+      1212000000000,
+      1355500000000
+    ]
+  },
+  "part_b_two_party_interactive_verde_slash": {
+    "epoch_id": 410,
+    "total_steps_k": 8,
+    "fault_step": 5,
+    "fault_leak_sq": 9999,
+    "max_leak_sq": 100,
+    "propose_tx_by_proposer": "0x10656839fbb58c88464faeb925345a64dfe1be121ee23bfd010b2c291d9a0bee",
+    "open_dispute_tx_by_challenger": "0x490afbb6e5a6ef919d6286353188d5437884db868ebf9cf5134b2cf488f726d6",
+    "bisection_rounds": [
+      {
+        "round": 1,
+        "mid": 4,
+        "proposer_tx": "0x0a90be58ac679ad6a925ba726aa38ffba730b7025f46b65e737b74d9e7c9623d",
+        "challenger_tx": "0x5fb1eaf92a5ae4a122cce9932892c928a476f54b693c65a2104ea6fb2d70333a",
+        "next_bracket": [
+          4,
+          8
+        ]
+      },
+      {
+        "round": 2,
+        "mid": 6,
+        "proposer_tx": "0x30d921d2571518345111827163401175b0126d0e97d7e6ea7a964823d8347322",
+        "challenger_tx": "0x51acab18f60deb4bf961c71df5fa68fbbe1be0e9735b62b96b0d1b9eb12fab89",
+        "next_bracket": [
+          4,
+          6
+        ]
+      },
+      {
+        "round": 3,
+        "mid": 5,
+        "proposer_tx": "0x04ace3d282be43cc7012660d8bfb5afeaad7edffa11a597f6b61474b88441ede",
+        "challenger_tx": "0x2b1ee75ce11f86b56b1a4d3ff101196284732d8880f8c729754de80278bd3add",
+        "next_bracket": [
+          5,
+          6
+        ]
+      }
+    ],
+    "onchain_fraud_proof_tx_by_challenger": "0xd857e759ce9e11b14d951eff0c372590ecd190571d8abb8d04276548253a0b7e",
+    "challenger_reward_wei": 2000000000000,
+    "challenger_withdraw_tx": "0x5fe6e076c88f46e9be838e9b0a329612791c2f3eb0dca83ac1ea0779ff6a42e1",
+    "challenger_pending_after_withdraw": 0
+  }
+}

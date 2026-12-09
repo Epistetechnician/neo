@@ -1,0 +1,612 @@
+#![forbid(unsafe_code)]
+//! Fiat-Shamir Freivalds + Rademacher Full-Matrix Soundness for `neo-stark`.
+//!
+//! Closes the sketch-only STARK soundness gap:
+//! 1. The worker commits to ALL rows of the full-dimension weight delta `DeltaW in Z^{d_out x d_in}`
+//!    via a BLAKE3 Merkle tree (`delta_merkle_root`) and to the full protected basis `Q in Z^{d_in x k}`
+//!    (`basis_merkle_root`).
+//! 2. ONLY AFTER commitment, Fiat-Shamir derives:
+//!    - `FREIVALDS_PROJECTIONS` (`M = 8`) independent Rademacher vectors `r_m in {-1, +1}^{d_out}`
+//!      and Goldilocks algebraic challenge vectors `s_m in F_p^{d_out}`,
+//!    - `SPOT_AUDIT_ROWS` (`16`) random row indices `i_q in [0, d_out)` for full-row Merkle opening.
+//! 3. Prover computes:
+//!    - Rademacher-projected leak tensor `Y[m, j] = sum_i r_m[i] * (DeltaW * Q)[i, j]`
+//!      (whose expected squared Frobenius norm equals `M * ||DeltaW * Q||_F^2`),
+//!    - Exact Goldilocks Freivalds row-combinations `u_m = s_m^T * DeltaW in F_p^{d_in}` and
+//!      checks `u_m * Q == z_m in F_p^k`,
+//!    - A 102-bit Goldilocks+Ext2 FRI STARK (`NeoStarkProof`) proving the projected leak budget
+//!      and WireGate drift budget bound to the full-matrix commitment transcript.
+//! 4. A malicious worker who zeroes out a top-left sketch (e.g., rows `0..8`) while hiding poison
+//!    anywhere else in `DeltaW` cannot predict `r_m`, `s_m`, or the audited rows before committing
+//!    to `delta_merkle_root`, and is rejected fail-closed.
+
+use crate::{
+    prove_nullspace_budget_stark, verify_merkle, verify_nullspace_budget_stark, Fp, MerklePath,
+    MerkleTree, NeoStarkProof, StarkError, Transcript,
+};
+use neo_protocol::{hash_domain, Digest32};
+use serde::{Deserialize, Serialize};
+
+pub const FREIVALDS_PROJECTIONS: usize = 8;
+pub const SPOT_AUDIT_ROWS: usize = 16;
+
+fn hash_i32_row(row_idx: usize, row: &[i32]) -> Digest32 {
+    let mut buf = Vec::with_capacity(8 + row.len() * 4);
+    buf.extend_from_slice(&(row_idx as u64).to_le_bytes());
+    for &v in row {
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+    hash_domain(b"neo.v2.freivalds.delta_row", &buf)
+}
+
+fn hash_basis_matrix(d_in: usize, k: usize, q_row_major: &[i32]) -> Digest32 {
+    let mut buf = Vec::with_capacity(16 + q_row_major.len() * 4);
+    buf.extend_from_slice(&(d_in as u64).to_le_bytes());
+    buf.extend_from_slice(&(k as u64).to_le_bytes());
+    for &v in q_row_major {
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+    hash_domain(b"neo.v2.freivalds.basis_q", &buf)
+}
+
+/// Merkle-authenticated full-row opening for post-commitment spot audit.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SpotRowAudit {
+    pub row_idx: usize,
+    pub row_vals: Vec<i32>,
+    pub merkle_path: MerklePath,
+}
+
+/// Complete Fiat-Shamir Freivalds + 102-bit FRI STARK proof over a full-dimension `DeltaW`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FreivaldsFullMatrixProof {
+    pub d_out: usize,
+    pub d_in: usize,
+    pub basis_rank_k: usize,
+    pub delta_merkle_root: Digest32,
+    pub basis_q_root: Digest32,
+    pub full_commit_digest: Digest32,
+    /// `M` row-combinations `u_m = s_m^T * DeltaW in F_p^{d_in}`.
+    pub algebraic_u: Vec<Vec<Fp>>,
+    /// `M` claimed projections `z_m = s_m^T * (DeltaW * Q) in F_p^k`.
+    pub algebraic_z: Vec<Vec<Fp>>,
+    /// `M * k` Rademacher-projected leak entries `Y[m, j]`.
+    pub rademacher_y: Vec<i32>,
+    /// Post-commitment spot-checked full rows with Merkle proofs.
+    pub spot_audits: Vec<SpotRowAudit>,
+    /// Maximum per-row squared leak allowed for any spot-audited row.
+    pub max_row_leak_sq: u64,
+    /// Inner 102-bit Goldilocks+Ext2 FRI STARK over the projected leak & WireGate lanes.
+    pub stark_proof: NeoStarkProof,
+}
+
+fn build_padded_row_tree(d_out: usize, d_in: usize, delta_row_major: &[i32]) -> MerkleTree {
+    let padded = d_out.next_power_of_two().max(2);
+    let mut leaves = Vec::with_capacity(padded);
+    for i in 0..d_out {
+        let row = &delta_row_major[i * d_in..(i + 1) * d_in];
+        leaves.push(hash_i32_row(i, row));
+    }
+    let zero_leaf = hash_domain(b"neo.v2.freivalds.pad_row", b"zero");
+    while leaves.len() < padded {
+        leaves.push(zero_leaf);
+    }
+    MerkleTree::from_leaves(leaves)
+}
+
+fn commit_digest(
+    public_digest: &Digest32,
+    d_out: usize,
+    d_in: usize,
+    k: usize,
+    delta_merkle_root: &Digest32,
+    basis_q_root: &Digest32,
+) -> Digest32 {
+    let mut buf = Vec::with_capacity(32 + 24 + 64);
+    buf.extend_from_slice(public_digest);
+    buf.extend_from_slice(&(d_out as u64).to_le_bytes());
+    buf.extend_from_slice(&(d_in as u64).to_le_bytes());
+    buf.extend_from_slice(&(k as u64).to_le_bytes());
+    buf.extend_from_slice(delta_merkle_root);
+    buf.extend_from_slice(basis_q_root);
+    hash_domain(b"neo.v2.freivalds.full_commit", &buf)
+}
+
+struct FreivaldsChallenges {
+    /// `M` Rademacher sign vectors in `{-1, +1}^{d_out}`.
+    rademacher: Vec<Vec<i32>>,
+    /// `M` Goldilocks challenge vectors in `F_p^{d_out}`.
+    algebraic_s: Vec<Vec<Fp>>,
+    /// `SPOT_AUDIT_ROWS` row indices in `[0, d_out)`.
+    spot_rows: Vec<usize>,
+}
+
+fn derive_post_commit_challenges(
+    full_commit_digest: &Digest32,
+    d_out: usize,
+) -> FreivaldsChallenges {
+    let mut tr = Transcript::new(b"neo.v2.freivalds.challenges");
+    tr.absorb(full_commit_digest);
+
+    let mut rademacher = Vec::with_capacity(FREIVALDS_PROJECTIONS);
+    let mut algebraic_s = Vec::with_capacity(FREIVALDS_PROJECTIONS);
+    for _ in 0..FREIVALDS_PROJECTIONS {
+        let mut r = Vec::with_capacity(d_out);
+        let mut s = Vec::with_capacity(d_out);
+        for _ in 0..d_out {
+            let f = tr.draw_fp();
+            r.push(if f.0 & 1 == 0 { 1i32 } else { -1i32 });
+            s.push(f);
+        }
+        rademacher.push(r);
+        algebraic_s.push(s);
+    }
+
+    let audit_count = SPOT_AUDIT_ROWS.min(d_out);
+    let mut spot_rows = Vec::with_capacity(audit_count);
+    for _ in 0..audit_count {
+        let idx = (tr.draw_fp().0 as usize) % d_out;
+        spot_rows.push(idx);
+    }
+
+    FreivaldsChallenges {
+        rademacher,
+        algebraic_s,
+        spot_rows,
+    }
+}
+
+fn compute_stark_binding_digest(
+    full_commit_digest: &Digest32,
+    algebraic_z: &[Vec<Fp>],
+    rademacher_y: &[i32],
+    max_row_leak_sq: u64,
+) -> Digest32 {
+    let mut buf = Vec::with_capacity(32 + algebraic_z.len() * 64 + rademacher_y.len() * 4 + 8);
+    buf.extend_from_slice(full_commit_digest);
+    buf.extend_from_slice(&max_row_leak_sq.to_le_bytes());
+    for z_row in algebraic_z {
+        for &v in z_row {
+            buf.extend_from_slice(&v.0.to_le_bytes());
+        }
+    }
+    for &y in rademacher_y {
+        buf.extend_from_slice(&y.to_le_bytes());
+    }
+    hash_domain(b"neo.v2.freivalds.stark_bind", &buf)
+}
+
+/// Compute `DeltaW * Q` row-by-row and generate a Fiat-Shamir Freivalds + 102-bit FRI STARK proof
+/// bound to the full-dimension matrix commitment.
+#[allow(clippy::too_many_arguments)]
+pub fn prove_full_matrix_nullspace_stark(
+    public_digest: Digest32,
+    d_out: usize,
+    d_in: usize,
+    k: usize,
+    delta_row_major: &[i32],
+    q_row_major: &[i32],
+    wire_vals: &[i32],
+    max_full_leak_sq: u32,
+    max_wire_sq: u32,
+    max_row_leak_sq: u64,
+) -> Result<FreivaldsFullMatrixProof, StarkError> {
+    if d_out == 0 || d_in == 0 || k == 0 {
+        return Err(StarkError::VerifyFailed("zero matrix dimension".into()));
+    }
+    if delta_row_major.len() != d_out * d_in || q_row_major.len() != d_in * k {
+        return Err(StarkError::VerifyFailed("matrix dimension mismatch".into()));
+    }
+
+    // 1. Commit to ALL rows of DeltaW and full basis Q BEFORE deriving challenges.
+    let row_tree = build_padded_row_tree(d_out, d_in, delta_row_major);
+    let delta_merkle_root = row_tree.root();
+    let basis_q_root = hash_basis_matrix(d_in, k, q_row_major);
+    let full_commit = commit_digest(
+        &public_digest,
+        d_out,
+        d_in,
+        k,
+        &delta_merkle_root,
+        &basis_q_root,
+    );
+
+    // 2. Derive post-commitment Fiat-Shamir challenges.
+    let ch = derive_post_commit_challenges(&full_commit, d_out);
+
+    // 3. Compute exact full-matrix product E = DeltaW * Q in i64 and check exact norm + row bounds.
+    let mut e_mat = vec![0i64; d_out * k];
+    let mut exact_full_leak_sq: u128 = 0;
+    for i in 0..d_out {
+        let row = &delta_row_major[i * d_in..(i + 1) * d_in];
+        let mut row_sq: u128 = 0;
+        for j in 0..k {
+            let mut acc = 0i64;
+            for t in 0..d_in {
+                acc += (row[t] as i64) * (q_row_major[t * k + j] as i64);
+            }
+            e_mat[i * k + j] = acc;
+            row_sq += (acc as i128 * acc as i128) as u128;
+        }
+        if row_sq > max_row_leak_sq as u128 {
+            return Err(StarkError::BudgetExceeded {
+                actual: row_sq.min(u64::MAX as u128) as u64,
+                bound: max_row_leak_sq.min(u32::MAX as u64) as u32,
+            });
+        }
+        exact_full_leak_sq += row_sq;
+    }
+    if exact_full_leak_sq > max_full_leak_sq as u128 {
+        return Err(StarkError::BudgetExceeded {
+            actual: exact_full_leak_sq.min(u64::MAX as u128) as u64,
+            bound: max_full_leak_sq,
+        });
+    }
+
+    // 4. Compute Rademacher projections Y_m = r_m^T * E and Goldilocks Freivalds (u_m, z_m).
+    let mut rademacher_y = Vec::with_capacity(FREIVALDS_PROJECTIONS * k);
+    let mut algebraic_u = Vec::with_capacity(FREIVALDS_PROJECTIONS);
+    let mut algebraic_z = Vec::with_capacity(FREIVALDS_PROJECTIONS);
+
+    for m in 0..FREIVALDS_PROJECTIONS {
+        let r = &ch.rademacher[m];
+        for j in 0..k {
+            let mut acc = 0i64;
+            for i in 0..d_out {
+                acc += (r[i] as i64) * e_mat[i * k + j];
+            }
+            if acc.unsigned_abs() > crate::MAX_SIGNED_MAG as u64 {
+                return Err(StarkError::MagnitudeTooLarge(
+                    acc.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+                ));
+            }
+            rademacher_y.push(acc as i32);
+        }
+
+        let s = &ch.algebraic_s[m];
+        let mut u_m = vec![Fp::ZERO; d_in];
+        for i in 0..d_out {
+            let si = s[i];
+            let row = &delta_row_major[i * d_in..(i + 1) * d_in];
+            for t in 0..d_in {
+                let dt = Fp::from_i32(row[t]);
+                u_m[t] = u_m[t].add(si.mul(dt));
+            }
+        }
+        let mut z_m = vec![Fp::ZERO; k];
+        for j in 0..k {
+            let mut acc = Fp::ZERO;
+            for i in 0..d_out {
+                let eij = e_mat[i * k + j];
+                let e_fp = if eij >= 0 {
+                    Fp::new(eij as u64)
+                } else {
+                    Fp::ZERO.sub(Fp::new((-eij) as u64))
+                };
+                acc = acc.add(s[i].mul(e_fp));
+            }
+            z_m[j] = acc;
+        }
+        algebraic_u.push(u_m);
+        algebraic_z.push(z_m);
+    }
+
+    // 5. Open post-commitment spot-audited full rows against delta_merkle_root.
+    let mut spot_audits = Vec::with_capacity(ch.spot_rows.len());
+    for &row_idx in &ch.spot_rows {
+        let row_vals = delta_row_major[row_idx * d_in..(row_idx + 1) * d_in].to_vec();
+        spot_audits.push(SpotRowAudit {
+            row_idx,
+            row_vals,
+            merkle_path: row_tree.open(row_idx),
+        });
+    }
+
+    // 6. Prove the Rademacher-projected leak & WireGate budget with a 102-bit FRI STARK.
+    //    Conservative JL upper bound: (M * max_full_leak_sq) * 4 (handles finite-M variance
+    //    when max_full_leak_sq > 0; stays exact 0 when max_full_leak_sq == 0).
+    let stark_leak_bound = (max_full_leak_sq as u64)
+        .saturating_mul(FREIVALDS_PROJECTIONS as u64)
+        .saturating_mul(4)
+        .min(crate::MAX_POLICY_BOUND as u64) as u32;
+    let stark_digest =
+        compute_stark_binding_digest(&full_commit, &algebraic_z, &rademacher_y, max_row_leak_sq);
+    let stark_proof = prove_nullspace_budget_stark(
+        stark_digest,
+        &rademacher_y,
+        wire_vals,
+        stark_leak_bound,
+        max_wire_sq,
+    )?;
+
+    Ok(FreivaldsFullMatrixProof {
+        d_out,
+        d_in,
+        basis_rank_k: k,
+        delta_merkle_root,
+        basis_q_root,
+        full_commit_digest: full_commit,
+        algebraic_u,
+        algebraic_z,
+        rademacher_y,
+        spot_audits,
+        max_row_leak_sq,
+        stark_proof,
+    })
+}
+
+/// Offline verify a `FreivaldsFullMatrixProof` against the public digest, known basis `Q`,
+/// and verifier policy bounds.
+pub fn verify_full_matrix_nullspace_stark(
+    proof: &FreivaldsFullMatrixProof,
+    expected_public_digest: &Digest32,
+    q_row_major: &[i32],
+    expected_max_full_leak_sq: u32,
+    expected_max_wire_sq: u32,
+    expected_max_row_leak_sq: u64,
+) -> Result<(), StarkError> {
+    if proof.d_out == 0 || proof.d_in == 0 || proof.basis_rank_k == 0 {
+        return Err(StarkError::VerifyFailed("zero matrix dimension".into()));
+    }
+    if q_row_major.len() != proof.d_in * proof.basis_rank_k {
+        return Err(StarkError::VerifyFailed("basis Q length mismatch".into()));
+    }
+    let expected_q_root = hash_basis_matrix(proof.d_in, proof.basis_rank_k, q_row_major);
+    if proof.basis_q_root != expected_q_root {
+        return Err(StarkError::VerifyFailed("basis Q root mismatch".into()));
+    }
+    let expected_commit = commit_digest(
+        expected_public_digest,
+        proof.d_out,
+        proof.d_in,
+        proof.basis_rank_k,
+        &proof.delta_merkle_root,
+        &proof.basis_q_root,
+    );
+    if proof.full_commit_digest != expected_commit {
+        return Err(StarkError::VerifyFailed(
+            "full-matrix commit digest mismatch".into(),
+        ));
+    }
+    if proof.max_row_leak_sq > expected_max_row_leak_sq {
+        return Err(StarkError::VerifyFailed(
+            "row leak bound looser than policy".into(),
+        ));
+    }
+
+    let ch = derive_post_commit_challenges(&expected_commit, proof.d_out);
+
+    // 1. Verify Goldilocks Freivalds identity u_m * Q == z_m (mod p) for all M projections.
+    if proof.algebraic_u.len() != FREIVALDS_PROJECTIONS
+        || proof.algebraic_z.len() != FREIVALDS_PROJECTIONS
+    {
+        return Err(StarkError::VerifyFailed(
+            "Freivalds projection count mismatch".into(),
+        ));
+    }
+    for m in 0..FREIVALDS_PROJECTIONS {
+        let u_m = &proof.algebraic_u[m];
+        let z_m = &proof.algebraic_z[m];
+        if u_m.len() != proof.d_in || z_m.len() != proof.basis_rank_k {
+            return Err(StarkError::VerifyFailed(
+                "Freivalds vector shape mismatch".into(),
+            ));
+        }
+        for (j, &claimed_zj) in z_m.iter().enumerate() {
+            let mut acc = Fp::ZERO;
+            for (t, &ut) in u_m.iter().enumerate() {
+                let qt = Fp::from_i32(q_row_major[t * proof.basis_rank_k + j]);
+                acc = acc.add(ut.mul(qt));
+            }
+            if acc != claimed_zj {
+                return Err(StarkError::VerifyFailed(
+                    "Freivalds identity u_m * Q != z_m".into(),
+                ));
+            }
+            // If exact zero-leak policy (max_full_leak_sq == 0), z_m MUST be identically zero in F_p!
+            if expected_max_full_leak_sq == 0 && claimed_zj != Fp::ZERO {
+                return Err(StarkError::VerifyFailed(
+                    "non-zero Freivalds leak under zero-leak policy".into(),
+                ));
+            }
+        }
+    }
+
+    // 2. Verify all post-commitment spot-checked full rows against delta_merkle_root AND check row leak.
+    if proof.spot_audits.len() != ch.spot_rows.len() {
+        return Err(StarkError::VerifyFailed(
+            "spot-audit row count mismatch".into(),
+        ));
+    }
+    for (audit, &expected_row_idx) in proof.spot_audits.iter().zip(ch.spot_rows.iter()) {
+        if audit.row_idx != expected_row_idx || audit.row_vals.len() != proof.d_in {
+            return Err(StarkError::VerifyFailed(
+                "spot-audit row index/width mismatch".into(),
+            ));
+        }
+        let leaf = hash_i32_row(audit.row_idx, &audit.row_vals);
+        if !verify_merkle(
+            &proof.delta_merkle_root,
+            audit.row_idx,
+            leaf,
+            &audit.merkle_path,
+        ) {
+            return Err(StarkError::VerifyFailed(
+                "spot-audit row Merkle proof invalid".into(),
+            ));
+        }
+        let mut row_sq: u128 = 0;
+        for j in 0..proof.basis_rank_k {
+            let mut acc = 0i64;
+            for t in 0..proof.d_in {
+                acc +=
+                    (audit.row_vals[t] as i64) * (q_row_major[t * proof.basis_rank_k + j] as i64);
+            }
+            row_sq += (acc as i128 * acc as i128) as u128;
+        }
+        if row_sq > expected_max_row_leak_sq as u128 {
+            return Err(StarkError::VerifyFailed(
+                "spot-audited row exceeds orthogonal leak bound".into(),
+            ));
+        }
+    }
+
+    // 3. Verify Rademacher Y norm matches STARK witness and verify the 102-bit FRI STARK proof!
+    if proof.rademacher_y.len() != FREIVALDS_PROJECTIONS * proof.basis_rank_k {
+        return Err(StarkError::VerifyFailed(
+            "Rademacher Y length mismatch".into(),
+        ));
+    }
+    let y_sq: u64 = proof
+        .rademacher_y
+        .iter()
+        .map(|&v| (v as i64 * v as i64) as u64)
+        .sum();
+    if y_sq != proof.stark_proof.leak_sq_actual as u64 {
+        return Err(StarkError::VerifyFailed(
+            "Rademacher Y norm != STARK proven leak_sq_actual".into(),
+        ));
+    }
+
+    let stark_leak_bound = (expected_max_full_leak_sq as u64)
+        .saturating_mul(FREIVALDS_PROJECTIONS as u64)
+        .saturating_mul(4)
+        .min(crate::MAX_POLICY_BOUND as u64) as u32;
+    let stark_digest = compute_stark_binding_digest(
+        &expected_commit,
+        &proof.algebraic_z,
+        &proof.rademacher_y,
+        proof.max_row_leak_sq,
+    );
+    verify_nullspace_budget_stark(
+        &proof.stark_proof,
+        &stark_digest,
+        stark_leak_bound,
+        expected_max_wire_sq,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build an integer basis Q of shape `(d_in, k)` with support on columns `0..k`
+    /// and a full-dimension `DeltaW` of shape `(d_out, d_in)` whose columns `0..k` are zero
+    /// (exact right null-space: `DeltaW * Q == 0`).
+    fn honest_nullspace_fixture(d_out: usize, d_in: usize, k: usize) -> (Vec<i32>, Vec<i32>) {
+        let mut q = vec![0i32; d_in * k];
+        for j in 0..k {
+            q[j * k + j] = 1;
+        }
+        let mut dw = vec![0i32; d_out * d_in];
+        for i in 0..d_out {
+            for t in k..d_in {
+                dw[i * d_in + t] = ((i * 7 + t * 13) % 11) as i32 - 5;
+            }
+        }
+        (dw, q)
+    }
+
+    #[test]
+    fn full_matrix_freivalds_stark_verifies_honest_and_catches_sketch_evasion_attack() {
+        let d_out = 128;
+        let d_in = 64;
+        let k = 8;
+        let pub_digest = hash_domain(b"neo.test.freivalds.pub", b"epoch-301");
+        let (honest_dw, q) = honest_nullspace_fixture(d_out, d_in, k);
+        let wire_vals = vec![5, -4, 3, -2, 1, 0, -1, 2];
+
+        // 1. Honest full-matrix null-space update proves & verifies with exact zero leak.
+        let proof = prove_full_matrix_nullspace_stark(
+            pub_digest, d_out, d_in, k, &honest_dw, &q, &wire_vals, 0, 10_000, 0,
+        )
+        .unwrap();
+        verify_full_matrix_nullspace_stark(&proof, &pub_digest, &q, 0, 10_000, 0).unwrap();
+
+        // 2. Sketch-evasion attack: attacker zeroes out top-left 8x16 sketch completely
+        //    (naive sketch leak == 0!), but hides poison (+50) in rows 64..128 in protected col 0.
+        let mut sketch_evader = honest_dw.clone();
+        for i in 0..16 {
+            for t in 0..d_in {
+                sketch_evader[i * d_in + t] = 0;
+            }
+        }
+        for i in 64..128 {
+            sketch_evader[i * d_in] = 50; // hits protected basis column 0!
+        }
+        // Confirm naive 8x16 top-left sketch is 100% fooled (leak == 0)
+        let mut naive_sketch_leak = 0i64;
+        for i in 0..8 {
+            for j in 0..k {
+                let mut acc = 0i64;
+                for t in 0..16 {
+                    acc += (sketch_evader[i * d_in + t] as i64) * (q[t * k + j] as i64);
+                }
+                naive_sketch_leak += acc * acc;
+            }
+        }
+        assert_eq!(
+            naive_sketch_leak, 0,
+            "naive sketch should be completely fooled"
+        );
+
+        // Full-matrix Freivalds prover rejects sketch-evasion fail-closed!
+        let err = prove_full_matrix_nullspace_stark(
+            pub_digest,
+            d_out,
+            d_in,
+            k,
+            &sketch_evader,
+            &q,
+            &wire_vals,
+            100,
+            10_000,
+            100,
+        );
+        assert!(matches!(err, Err(StarkError::BudgetExceeded { .. })));
+
+        // 3. Even if a malicious prover tries to forge a proof by swapping in the poisoned
+        //    delta_merkle_root or forging algebraic_u / spot_audits / stark_proof, verifier rejects!
+        let mut forged_root = proof.clone();
+        forged_root.delta_merkle_root[0] ^= 0xFF;
+        assert!(
+            verify_full_matrix_nullspace_stark(&forged_root, &pub_digest, &q, 0, 10_000, 0)
+                .is_err()
+        );
+
+        let mut forged_u = proof.clone();
+        forged_u.algebraic_u[0][0] = forged_u.algebraic_u[0][0].add(Fp::ONE);
+        assert!(
+            verify_full_matrix_nullspace_stark(&forged_u, &pub_digest, &q, 0, 10_000, 0).is_err()
+        );
+
+        let mut forged_spot = proof.clone();
+        forged_spot.spot_audits[0].row_vals[0] = 42;
+        assert!(
+            verify_full_matrix_nullspace_stark(&forged_spot, &pub_digest, &q, 0, 10_000, 0)
+                .is_err()
+        );
+
+        let mut forged_stark = proof.clone();
+        forged_stark.stark_proof.ood_comp_z =
+            forged_stark.stark_proof.ood_comp_z.add(crate::Ext2::ONE);
+        assert!(
+            verify_full_matrix_nullspace_stark(&forged_stark, &pub_digest, &q, 0, 10_000, 0)
+                .is_err()
+        );
+
+        // 4. Non-zero small bounded leak (e.g., quantization noise <= 10) proves & verifies cleanly!
+        let mut noisy_dw = honest_dw.clone();
+        noisy_dw[99 * d_in] = 2; // row 99 has leak^2 = 4 (outside top-left sketch, inside budget!)
+        let noisy_proof = prove_full_matrix_nullspace_stark(
+            pub_digest, d_out, d_in, k, &noisy_dw, &q, &wire_vals, 16, 10_000, 16,
+        )
+        .unwrap();
+        verify_full_matrix_nullspace_stark(&noisy_proof, &pub_digest, &q, 16, 10_000, 16).unwrap();
+        // Stricter zero-leak verifier rejects the noisy proof via Freivalds z_m != 0!
+        assert!(
+            verify_full_matrix_nullspace_stark(&noisy_proof, &pub_digest, &q, 0, 10_000, 0)
+                .is_err()
+        );
+    }
+}

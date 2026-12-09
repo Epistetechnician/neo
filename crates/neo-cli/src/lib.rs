@@ -21,6 +21,9 @@ use neo_protocol::{
     Digest32, EpochAnchor, EpochMode, NeoDeltaEnvelope, PqSignature, PromotionGateVerdict,
     ZkNullSpacePublicInputs, PROTOCOL_VERSION, WIREGATE_DIM,
 };
+use neo_stark::freivalds::{
+    prove_full_matrix_nullspace_stark, verify_full_matrix_nullspace_stark, FreivaldsFullMatrixProof,
+};
 use neo_stark::StarkUpdateProofEngine;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -76,6 +79,8 @@ pub struct VerifiedWorkerRecord {
     pub delta_blob_root_hex: String,
     pub admitted: bool,
     pub reject_reason: Option<String>,
+    #[serde(default)]
+    pub freivalds_proof: Option<FreivaldsFullMatrixProof>,
 }
 
 /// Self-contained, offline-verifiable Epoch Receipt Bundle (`neo-verify` input).
@@ -93,8 +98,64 @@ pub struct EpochReceiptBundle {
     pub promotion_verdict: PromotionGateVerdict,
     pub holdout_receipts: Vec<HoldoutEntry>,
     pub payouts: Vec<WorkerAttribution>,
+    #[serde(default)]
+    pub freivalds_d_out: usize,
+    #[serde(default)]
+    pub freivalds_d_in: usize,
+    #[serde(default)]
+    pub freivalds_rank_k: usize,
+    #[serde(default)]
+    pub freivalds_q_i32: Vec<i32>,
+    #[serde(default)]
+    pub freivalds_max_leak_sq: u32,
+    #[serde(default)]
+    pub freivalds_max_wire_sq: u32,
+    #[serde(default)]
+    pub freivalds_epoch_root: Digest32,
     pub bundle_digest: Digest32,
     pub coordinator_sig: PqSignature,
+}
+
+const FREIVALDS_QUANT_SCALE: f64 = 64.0;
+
+fn quantize_matrix_i32(vals: &[f64]) -> Vec<i32> {
+    vals.iter()
+        .map(|&v| {
+            let s = (v * FREIVALDS_QUANT_SCALE).round();
+            s.clamp(-2048.0, 2048.0) as i32
+        })
+        .collect()
+}
+
+fn quantize_wire_diff_i32(wire: &[f32], centroid: &[f32]) -> Vec<i32> {
+    wire.iter()
+        .zip(centroid.iter())
+        .map(|(&w, &c)| {
+            let s = ((f64::from(w) - f64::from(c)) * FREIVALDS_QUANT_SCALE).round();
+            s.clamp(-2048.0, 2048.0) as i32
+        })
+        .collect()
+}
+
+fn compute_freivalds_bounds(
+    d_out: usize,
+    d_in: usize,
+    k: usize,
+    leak_bound_b: f64,
+    wire_bound_b: f64,
+) -> (u32, u32) {
+    let scale4 = FREIVALDS_QUANT_SCALE.powi(4);
+    let scaled_leak = (leak_bound_b.max(0.0) * scale4).ceil() as u64;
+    let quant_allowance = (d_out as u64)
+        .saturating_mul(k as u64)
+        .saturating_mul(d_in as u64)
+        .saturating_mul(128);
+    let max_leak = scaled_leak
+        .saturating_add(quant_allowance)
+        .clamp(1024, (1u64 << 29) - 1) as u32;
+    let scaled_wire = (wire_bound_b.max(0.0) * FREIVALDS_QUANT_SCALE.powi(2)).ceil() as u64;
+    let max_wire = scaled_wire.clamp(1024, (1u64 << 29) - 1) as u32;
+    (max_leak, max_wire)
 }
 
 pub fn compute_bundle_digest(bundle: &EpochReceiptBundle) -> Digest32 {
@@ -121,6 +182,7 @@ pub fn compute_bundle_digest(bundle: &EpochReceiptBundle) -> Digest32 {
         buf.extend_from_slice(&p.worker_id);
         buf.extend_from_slice(&p.share_bps.to_le_bytes());
     }
+    buf.extend_from_slice(&bundle.freivalds_epoch_root);
     hash_domain(b"neo.v1.epoch_receipt_bundle", &buf)
 }
 
@@ -173,9 +235,19 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
         q_row_major: req.q_row_major.clone(),
     };
 
+    let q_i32 = quantize_matrix_i32(&req.q_row_major);
+    let (freivalds_max_leak_sq, freivalds_max_wire_sq) = compute_freivalds_bounds(
+        req.d_out,
+        req.d_in,
+        req.basis_rank_k,
+        req.leak_bound_b,
+        req.wire_bound_b,
+    );
+
     let mut worker_records = Vec::new();
     let mut admitted_deltas = Vec::new();
     let mut contribs = Vec::new();
+    let mut freivalds_root_acc = Vec::new();
 
     for sub in &req.submissions {
         if sub.delta_values.len() != dim || sub.wiregate_vec.len() != WIREGATE_DIM {
@@ -279,27 +351,63 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
 
         match admit_res {
             Ok((tau, trust)) => {
-                admitted_deltas.push(AdmittedDelta {
-                    worker_id: kp.signer_id(),
-                    staleness_tau: tau,
-                    trust_weight: trust,
-                    delta: sub.delta_values.clone(),
-                });
-                contribs.push(WorkerContribution {
-                    worker_id: kp.signer_id(),
-                    delta: sub.delta_values.clone(),
-                    wiregate_vec: sub.wiregate_vec.clone(),
-                    trust_weight: trust,
-                });
-                worker_records.push(VerifiedWorkerRecord {
-                    worker_index: sub.worker_index,
-                    public_identity: kp.public_identity().clone(),
-                    commit_frame: frame,
-                    envelope: env,
-                    delta_blob_root_hex: hex::encode(blob_root),
-                    admitted: true,
-                    reject_reason: None,
-                });
+                // Full-matrix Fiat-Shamir Freivalds + 102-bit FRI STARK check over ALL rows of DeltaW.
+                // Catches sketch-evasion attackers who falsify `measured_leak_sq = 0` while hiding
+                // poison outside a small prefix sketch.
+                let delta_i32 = quantize_matrix_i32(&sub.delta_values);
+                let wire_diff_i32 =
+                    quantize_wire_diff_i32(&sub.wiregate_vec, &req.wiregate_ref_centroid);
+                let freivalds_res = prove_full_matrix_nullspace_stark(
+                    blob_root,
+                    req.d_out,
+                    req.d_in,
+                    req.basis_rank_k,
+                    &delta_i32,
+                    &q_i32,
+                    &wire_diff_i32,
+                    freivalds_max_leak_sq,
+                    freivalds_max_wire_sq,
+                    u64::from(freivalds_max_leak_sq),
+                );
+                match freivalds_res {
+                    Ok(fproof) => {
+                        freivalds_root_acc.extend_from_slice(&fproof.delta_merkle_root);
+                        admitted_deltas.push(AdmittedDelta {
+                            worker_id: kp.signer_id(),
+                            staleness_tau: tau,
+                            trust_weight: trust,
+                            delta: sub.delta_values.clone(),
+                        });
+                        contribs.push(WorkerContribution {
+                            worker_id: kp.signer_id(),
+                            delta: sub.delta_values.clone(),
+                            wiregate_vec: sub.wiregate_vec.clone(),
+                            trust_weight: trust,
+                        });
+                        worker_records.push(VerifiedWorkerRecord {
+                            worker_index: sub.worker_index,
+                            public_identity: kp.public_identity().clone(),
+                            commit_frame: frame,
+                            envelope: env,
+                            delta_blob_root_hex: hex::encode(blob_root),
+                            admitted: true,
+                            reject_reason: None,
+                            freivalds_proof: Some(fproof),
+                        });
+                    }
+                    Err(ferr) => {
+                        worker_records.push(VerifiedWorkerRecord {
+                            worker_index: sub.worker_index,
+                            public_identity: kp.public_identity().clone(),
+                            commit_frame: frame,
+                            envelope: env,
+                            delta_blob_root_hex: hex::encode(blob_root),
+                            admitted: false,
+                            reject_reason: Some(format!("freivalds full-matrix rejected: {ferr}")),
+                            freivalds_proof: None,
+                        });
+                    }
+                }
             }
             Err(err) => {
                 worker_records.push(VerifiedWorkerRecord {
@@ -310,6 +418,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
                     delta_blob_root_hex: hex::encode(blob_root),
                     admitted: false,
                     reject_reason: Some(err.to_string()),
+                    freivalds_proof: None,
                 });
             }
         }
@@ -354,6 +463,8 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
         compute_marginal_attribution(&req.holdout_grad, &contribs, &AttributionConfig::default())
             .map_err(|e| CliError::InvalidInput(e.to_string()))?;
 
+    let freivalds_epoch_root = hash_domain(b"neo.v2.freivalds.epoch_root", &freivalds_root_acc);
+
     let coord_kp = PqKeypair::from_seed([0xC0; 32]);
     let mut bundle = EpochReceiptBundle {
         protocol_version: PROTOCOL_VERSION,
@@ -368,6 +479,13 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
         promotion_verdict: verdict,
         holdout_receipts: ledger.entries.clone(),
         payouts,
+        freivalds_d_out: req.d_out,
+        freivalds_d_in: req.d_in,
+        freivalds_rank_k: req.basis_rank_k,
+        freivalds_q_i32: q_i32,
+        freivalds_max_leak_sq,
+        freivalds_max_wire_sq,
+        freivalds_epoch_root,
         bundle_digest: [0u8; 32],
         coordinator_sig: coord_kp
             .sign_for_tier(req.assumption_tier, b"init")
@@ -470,7 +588,52 @@ pub fn verify_epoch_bundle(bundle: &EpochReceiptBundle) -> Result<(), CliError> 
                         rec.worker_index
                     ))
                 })?;
+
+            // Offline verify full-matrix Fiat-Shamir Freivalds + 102-bit FRI STARK proof.
+            let fproof = rec.freivalds_proof.as_ref().ok_or_else(|| {
+                CliError::VerificationFailed(format!(
+                    "worker {} missing freivalds full-matrix proof",
+                    rec.worker_index
+                ))
+            })?;
+            if fproof.d_out != bundle.freivalds_d_out
+                || fproof.d_in != bundle.freivalds_d_in
+                || fproof.basis_rank_k != bundle.freivalds_rank_k
+            {
+                return Err(CliError::VerificationFailed(format!(
+                    "worker {} freivalds matrix dimensions mismatch",
+                    rec.worker_index
+                )));
+            }
+            verify_full_matrix_nullspace_stark(
+                fproof,
+                &rec.envelope.delta_blob_root,
+                &bundle.freivalds_q_i32,
+                bundle.freivalds_max_leak_sq,
+                bundle.freivalds_max_wire_sq,
+                u64::from(bundle.freivalds_max_leak_sq),
+            )
+            .map_err(|e| {
+                CliError::VerificationFailed(format!(
+                    "worker {} freivalds full-matrix proof invalid: {e}",
+                    rec.worker_index
+                ))
+            })?;
         }
+    }
+
+    let mut expected_f_acc = Vec::new();
+    for rec in &bundle.worker_records {
+        if rec.admitted {
+            if let Some(fp) = &rec.freivalds_proof {
+                expected_f_acc.extend_from_slice(&fp.delta_merkle_root);
+            }
+        }
+    }
+    if hash_domain(b"neo.v2.freivalds.epoch_root", &expected_f_acc) != bundle.freivalds_epoch_root {
+        return Err(CliError::VerificationFailed(
+            "freivalds_epoch_root mismatch".into(),
+        ));
     }
 
     if verified_admitted != bundle.admitted_count {
@@ -581,5 +744,28 @@ mod tests {
         let mut t3 = bundle.clone();
         t3.payouts[0].share_bps += 1;
         assert!(verify_epoch_bundle(&t3).is_err());
+
+        // Tamper 4: flip a byte in a worker's full-matrix Freivalds proof -> must fail
+        let mut t4 = bundle.clone();
+        if let Some(fp) = &mut t4.worker_records[0].freivalds_proof {
+            fp.delta_merkle_root[0] ^= 0x55;
+        }
+        assert!(verify_epoch_bundle(&t4).is_err());
+    }
+
+    #[test]
+    fn sketch_evasion_attacker_lying_about_measured_leak_is_caught_by_freivalds() {
+        let mut req = sample_request();
+        // Worker 3 lies: claims measured_leak_sq = 0.0, while delta_values still leaks along Q!
+        req.submissions[3].measured_leak_sq = 0.0;
+        let bundle = execute_epoch(&req).unwrap();
+        assert_eq!(bundle.admitted_count, 3);
+        assert!(!bundle.worker_records[3].admitted);
+        assert!(bundle.worker_records[3]
+            .reject_reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("freivalds"));
+        assert!(verify_epoch_bundle(&bundle).is_ok());
     }
 }

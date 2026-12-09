@@ -13,6 +13,8 @@
 //!   and proven low-degree via multi-round FRI with BLAKE3 Merkle authentication paths.
 //! - Bound via Fiat-Shamir directly to `ZkNullSpacePublicInputs::canonical_digest()`.
 
+pub mod freivalds;
+
 use neo_custody::{NullSpaceProofWitness, UpdateProofEngine, ZkVerifyError};
 use neo_protocol::{Digest32, ZkNullSpacePublicInputs};
 use serde::{Deserialize, Serialize};
@@ -304,7 +306,7 @@ pub struct MerklePath {
     pub siblings: Vec<Digest32>,
 }
 
-struct MerkleTree {
+pub(crate) struct MerkleTree {
     levels: Vec<Vec<Digest32>>,
 }
 
@@ -326,7 +328,7 @@ fn hash_node(left: &Digest32, right: &Digest32) -> Digest32 {
 }
 
 impl MerkleTree {
-    fn from_leaves(leaves: Vec<Digest32>) -> Self {
+    pub(crate) fn from_leaves(leaves: Vec<Digest32>) -> Self {
         assert!(leaves.len().is_power_of_two());
         let mut levels = vec![leaves];
         while levels.last().unwrap().len() > 1 {
@@ -340,11 +342,11 @@ impl MerkleTree {
         Self { levels }
     }
 
-    fn root(&self) -> Digest32 {
+    pub(crate) fn root(&self) -> Digest32 {
         self.levels.last().unwrap()[0]
     }
 
-    fn open(&self, mut idx: usize) -> MerklePath {
+    pub(crate) fn open(&self, mut idx: usize) -> MerklePath {
         let mut siblings = Vec::with_capacity(self.levels.len() - 1);
         for level in &self.levels[..self.levels.len() - 1] {
             siblings.push(level[idx ^ 1]);
@@ -354,7 +356,12 @@ impl MerkleTree {
     }
 }
 
-fn verify_merkle(root: &Digest32, mut idx: usize, leaf: Digest32, path: &MerklePath) -> bool {
+pub(crate) fn verify_merkle(
+    root: &Digest32,
+    mut idx: usize,
+    leaf: Digest32,
+    path: &MerklePath,
+) -> bool {
     let mut cur = leaf;
     for sib in &path.siblings {
         cur = if idx & 1 == 0 {
@@ -384,20 +391,20 @@ fn hash_ext2_pair(a: Ext2, b: Ext2) -> Digest32 {
     hash_leaf(b"ext2_pair", &bytes)
 }
 
-struct Transcript {
+pub(crate) struct Transcript {
     state: Digest32,
     counter: u64,
 }
 
 impl Transcript {
-    fn new(domain: &[u8]) -> Self {
+    pub(crate) fn new(domain: &[u8]) -> Self {
         Self {
             state: *blake3::hash(domain).as_bytes(),
             counter: 0,
         }
     }
 
-    fn absorb(&mut self, bytes: &[u8]) {
+    pub(crate) fn absorb(&mut self, bytes: &[u8]) {
         let mut h = blake3::Hasher::new();
         h.update(b"neo.stark.fs.absorb|");
         h.update(&self.state);
@@ -420,6 +427,11 @@ impl Transcript {
         h.update(&self.counter.to_le_bytes());
         self.counter += 1;
         *h.finalize().as_bytes()
+    }
+
+    pub(crate) fn draw_fp(&mut self) -> Fp {
+        let b = self.squeeze_bytes();
+        Fp::new(u64::from_le_bytes(b[0..8].try_into().unwrap()))
     }
 
     fn draw_ext2(&mut self) -> Ext2 {

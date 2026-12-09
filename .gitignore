@@ -37,3 +37,4 @@ contracts/broadcast/
 custody/
 weights/
 checkpoints/
+benchmarks/b1_real_qwen/*_raw.json

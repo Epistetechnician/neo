@@ -1,0 +1,47 @@
+{
+  "epoch_id": 602,
+  "evidence_class": "L3-step1: multi-host distributed worker submission (single-owner); WAN transport attempted, measured negative result",
+  "step1_distributed_workers": {
+    "mac_workers": {
+      "seeds": [
+        11,
+        12
+      ],
+      "arch": "aarch64-apple-darwin",
+      "transport": "LAN TCP to rpi5:9401",
+      "admitted": 2
+    },
+    "rpi5_worker": {
+      "seed": 21,
+      "arch": "aarch64-linux",
+      "trained_on_device": true,
+      "data_shard_offset": 7,
+      "transport": "loopback on coordinator host",
+      "admitted": 1
+    },
+    "byzantine": {
+      "seed": 15,
+      "rejected": "ErrSemanticFirewall"
+    },
+    "rogue_forged_handshake": {
+      "rejected": true
+    }
+  },
+  "step2_wan_negative_result": {
+    "funnel_test": "tailscale funnel --tcp 8443 tcp://127.0.0.1:9401 exposed tcp://raspberrypi.taila980b4.ts.net:8443 publicly",
+    "measured": "TCP connect succeeds; all PQ-protocol data streams die mid-handshake (client UnexpectedEof; consistent across 60s timeout bump and sequential/parallel patterns). Funnel ingress is TLS-terminating: raw TCP cannot pass.",
+    "mac_tailscale": "absent - requires user GUI/auth action",
+    "implication": "genuine WAN ingress to home-coordinated epochs requires either (a) tailscale auth key on additional machines, (b) TLS-wrapped mesh transport, or (c) public relay infrastructure",
+    "modal_worker": "benchmarks/b6_multihost_wan/modal_wan_worker.py builds and is ready; blocked solely on WAN ingress networking"
+  },
+  "aggregation": {
+    "admitted_count": 3,
+    "candidate_weights_root": "77b3f275c14190d38a63b036fa4e6797455d8d74e687c41ed28182af484453f1",
+    "post_merge_orth_leak_sq": 1.5008197592520482e-34
+  },
+  "honest_limitations": [
+    "single owner controls both hosts",
+    "WAN transport not yet achieved - LAN only",
+    "tiny transformer; scale evidence remains KG-4 8B"
+  ]
+}

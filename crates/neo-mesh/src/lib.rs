@@ -31,7 +31,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
-const IO_TIMEOUT: Duration = Duration::from_secs(15);
+const IO_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Error)]
 pub enum MeshError {

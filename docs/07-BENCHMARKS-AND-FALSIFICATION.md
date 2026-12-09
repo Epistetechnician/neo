@@ -51,7 +51,7 @@ Inherited directly from our portfolio's self-caught confounds (`docs/04-PORTFOLI
 ### Suite `B3`: WAN Bandwidth, Asynchrony, Churn, & Latent Compression Pareto
 - **Question:** How much WAN bandwidth reduction and straggler resilience can Neo achieve without degrading convergence?
 - **Setup:** Emulated & real WAN links (`50 Mbps`, `250 Mbps`, `1 Gbps` with `40–180 ms` RTT, `20–40%` mid-epoch worker churn, heterogeneous `2×–5×` worker compute speed ratios, staleness $\tau \in \{0, 1, 2, 4\}$).
-- **Arms Compared:** Dense FP16 sync vs. `SparseLoCo` (Top-$k$ `1%`, `5%` + EF + INT8) vs. `DeMo` (DCT top-$k$) vs. `Streaming NullSpace-MuLoCo` (4–8 layer chunks overlapped with compute), plus `AtlasKV` vs full-context transmission for RLVR context sharing.
+- **Arms Compared:** Dense FP16 sync vs. `SparseLoCo` (Top-$k$ `1%`, `5%` + EF + INT8) vs. `DeMo` (DCT top-$k$) vs. `Streaming NullSpace-MuLoCo` (4–8 layer chunks overlapped with compute), plus **SealKV sealed-block KV chunks (`2/3/4`-bit, per-channel offset subtraction, `BLAKE3` block Merkle roots)** vs. **`AtlasKV`** vs. full-context BF16 transmission for RLVR context sharing.
 - **Primary Metrics:** `a2a-frontier-bench` Pareto frontier (`MiB/epoch`, GPU utilization `%`, tokens-to-target, intelligence-per-dollar).
 
 ### Suite `B4`: Determinism & Tiered Verification Overhead (`Ozaki-RNS`, `TOPLOC`, `Stwo`, `Verde`)

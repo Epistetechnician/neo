@@ -19,20 +19,38 @@ from neo_worker.protocol import (
     quantize_f32_to_m31,
     quantize_wiregate_q31,
 )
+from neo_worker.sealkv import (
+    AtlasKVShard,
+    SealedKVBlock,
+    SealedKVStream,
+    SealKVRolloutBackendConfig,
+    decode_atlaskv_shard,
+    decode_sealed_kv_blocks,
+    encode_atlaskv_shard,
+    encode_sealed_kv_blocks,
+)
 from neo_worker.wiregate import WireGateMonitor
 
 __all__ = [
+    "AtlasKVShard",
     "DeltaCodec",
     "M31_PRIME",
     "NeoDeltaEnvelopePayload",
     "NullSpaceMuLoCoConfig",
     "NullSpaceMuLoCoWorker",
     "RightNullSpaceBasis",
+    "SealKVRolloutBackendConfig",
+    "SealedKVBlock",
+    "SealedKVStream",
     "SparseLoCoErrorFeedback",
     "WIREGATE_DIM",
     "WireGateMonitor",
     "blake3_hash",
     "compute_commit_hash",
+    "decode_atlaskv_shard",
+    "decode_sealed_kv_blocks",
+    "encode_atlaskv_shard",
+    "encode_sealed_kv_blocks",
     "envelope_signing_digest",
     "hash_domain",
     "merkle_root",

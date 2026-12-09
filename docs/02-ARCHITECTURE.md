@@ -78,7 +78,7 @@ sequenceDiagram
   - For $K$ local steps (e.g., $K \in [32, 512]$ tuned to node throughput and WAN RTT), each worker updates its local copy $W_i^{(t,s)}$ using **`NullSpaceEchelon`** (`echelon_nullspace`): right-project momentum $M_\perp = M(I - Q^{(t)}{Q^{(t)}}^\top)$, apply Bi-Orthogonal Polar orthogonalization (exact $\|X\|_2 \le 1.0$), and optionally mix gradient tracking $c_i^{(t)}$ to counter non-IID drift.
   - Exactness-critical projections ($M Q$, $Q^\top Q$, and leak checks $\|\Delta W \cdot Q\|_F$) run via **`Ozaki-RNS`** (`echelon_nullspace/ozaki_rns.py`) so GPU hardware heterogeneity does not corrupt null-space orthogonality or dispute reproducibility.
 - **Verifiable Local Objectives:**
-  - **RLVR / Agentic Execution:** Dr. GRPO / DAPO over `VPR` barrier-certified trajectories (`abzu` RFC-003) or Lean 4 proof-desk tasks (`halo-post-training`).
+  - **RLVR / Agentic Execution:** Dr. GRPO / DAPO over `VPR` barrier-certified trajectories (`abzu` RFC-003) or Lean 4 proof-desk tasks (`halo-post-training`), served by **SealKV-vLLM** (`arXiv:2612.02036`, calibration-free 3–4 bit default / 2-bit high-throughput sealed-block KV compression) so long-context `7B–14B` rollouts achieve `~2.8–3.4×` higher throughput without stale offline calibration across continual weight epochs.
   - **Fast-to-Slow Distillation:** `CPU-ARC` symbolic fast loops (`arc_membrane`, `swarm-compiler`) compiled periodically into slow adapter weights under `replay_kl` + null-space protection.
   - **Continual Safety Retention:** Frozen **Discriminant Safety Adapters** (`temporal-grid-safety`) anchored as mandatory protected vectors inside $Q^{(t)}$.
 
@@ -90,8 +90,8 @@ Three strictly typed channels prevent conflating gradients with latent telemetry
 2. **Semantic Monitor Channel (`WireGatePacket`, `256 B`):**
    - Training-batch hidden states projected via pinned cross-family Procrustes rotation $R_{\text{cross}}$ into $\mathbb{R}^{64}$ (`256 B` float32, or `64 B` int8 for `Playbox` concept wires).
    - Inspected by **`WireGate`** (frozen-reference cosine drift) and **`Latent-Firewall`** (local 64-D MLP probe + external guardrail escalation for ambiguous cases).
-3. **Knowledge & Context Transfer Channel (`AtlasKVShard`):**
-   - Signed Parametric `AtlasKV` shards (`184×` token compression) carrying mandatory **`RFC-004` `blake3(X)` lossless DAG back-pointers** so any peer can audit or decompress exact source context on dispute.
+3. **Knowledge & Context Transfer Channel (`AtlasKVShard` & Sealed-Block KV Chunks):**
+   - Signed Parametric `AtlasKV` shards (`184×` token compression) carrying mandatory **`RFC-004` `blake3(X)` lossless DAG back-pointers** so any peer can audit or decompress exact source context on dispute, alongside calibration-free **SealKV sealed-block KV chunks** (`2–4` bit, per-channel offset subtracted, immutable `BLAKE3` block digests) for exact-prefix incremental KV sharing.
 
 ### Layer 4 · Byzantine-Resilient Asynchronous Consensus Plane
 - **Staleness-Aware Asynchronous Ingestion:** Workers operate at heterogeneous speeds (no global straggler barrier). Updates computed from base epoch $t - \tau$ ($\tau \le \tau_{\max}$) receive staleness decay $\gamma(\tau)$ and gradient-tracking correction $c_i$.

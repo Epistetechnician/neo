@@ -74,8 +74,8 @@ gantt
 *Goal: Run the complete 7-layer Neo stack across physically separate WAN hosts at `7B–14B` on real code & Lean RLVR workloads, settle via `CommonsEscrow`, and achieve **`L4: ExternalIndependentAudit`**.*
 
 - **Deliverables:**
-  1. **Verifiable Local Oracles:** Wire `abzu` VPR CoW/Barrier sandboxes (`RFC-003`) + `halo-post-training` Lean 4 proof desk + `primitives/verified_loop` broker sanitization into `neo-worker` Dr. GRPO/DAPO loops.
-  2. **Rollout & Safety Layer:** Add `TOPLOC` rollout fingerprints, frozen Discriminant Safety Adapters (`temporal-grid-safety`) pinned inside $Q^{(t)}$, and `AtlasKV` (`RFC-004` back-pointers) context sharing across workers.
+  1. **Verifiable Local Oracles & SealKV-vLLM Rollouts:** Wire `abzu` VPR CoW/Barrier sandboxes (`RFC-003`) + `halo-post-training` Lean 4 proof desk + `primitives/verified_loop` broker sanitization into `neo-worker` Dr. GRPO/DAPO loops, adopting **SealKV-vLLM** (`arXiv:2612.02036`, calibration-free 3–4 bit default / 2-bit high-throughput sealed-block KV compression) as the `7B–14B` rollout backend to cut long-context rollout GPU spend `~2.8–3.4×`.
+  2. **Rollout & Safety Layer:** Add `TOPLOC` rollout fingerprints (pinned to the active SealKV block/bit config), frozen Discriminant Safety Adapters (`temporal-grid-safety`) pinned inside $Q^{(t)}$, and `AtlasKV` (`RFC-004` back-pointers) + SealKV sealed-block KV chunk context sharing across workers.
   3. **Bonded TEE Verifier Quorum:** Deploy `≥ 2` GCP Confidential Space **Intel TDX** verifier nodes (`veriloop` + `tessera` offline DCAP/PCS v4 CRL verification + leased TPM2 NV monotonic counter) running sealed `HoldoutLedger` + `GraSS` marginal-contribution attribution.
   4. **Settlement & Economic Loop:** Connect promoted epoch Merkle roots and novelty-filtered marginal-lift vectors to `CommonsEscrow.sol` (Base Sepolia testnet) + optional `Tessera` 3-node `ClearingNodeDaemon` confidential pool.
   5. **Execute Benchmark Suites `B3`, `B5`, and `B6`** on `Qwen2.5-7B` / `Llama-3.1-8B` (including live WAN churn, `25%` adaptive Byzantine worker, planted dev-memorizer, and Sybil clone test).

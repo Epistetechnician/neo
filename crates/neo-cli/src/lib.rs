@@ -1,0 +1,584 @@
+#![forbid(unsafe_code)]
+
+//! Epoch receipt bundle schema, live `neo-node` epoch execution, and standalone offline
+//! `neo-verify` verifier (Phase 1–2 Rust↔Python bridge & external replication bundle).
+
+use neo_aggregator::{
+    AdmissionPolicy, AdmittedDelta, AggregatorState, ClippedGossipConfig, EpochAdmissions,
+    ProtectedBasisMatrix, SubmissionBundle, WorkerRegistration,
+};
+use neo_custody::{
+    CustodyProvider, DeterministicNullSpaceProofEngine, HoldoutEntry, HoldoutLedger,
+    NullSpaceProofWitness, PqKeypair, PqPublicIdentity, UpdateProofEngine,
+};
+use neo_governor::{
+    compute_marginal_attribution, evaluate_promotion, AttributionConfig, CandidateEvalInput,
+    PromotionThresholds, WorkerAttribution, WorkerContribution,
+};
+use neo_protocol::{
+    commit_frame_signing_digest, compute_commit_hash, envelope_signing_digest, hash_domain,
+    quantize_bound_q31, quantize_wiregate_q31, AssumptionTier, DeltaCodec, DeltaCommitFrame,
+    Digest32, EpochAnchor, EpochMode, NeoDeltaEnvelope, PqSignature, PromotionGateVerdict,
+    ZkNullSpacePublicInputs, PROTOCOL_VERSION, WIREGATE_DIM,
+};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum CliError {
+    #[error("invalid epoch input: {0}")]
+    InvalidInput(String),
+    #[error("verification failed: {0}")]
+    VerificationFailed(String),
+}
+
+/// JSON input produced by Python `neo_worker` (or any external worker fleet) for a live epoch.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkerSubmissionInput {
+    pub worker_index: u8,
+    pub trust_weight: f64,
+    pub delta_values: Vec<f64>,
+    pub wiregate_vec: Vec<f32>,
+    pub local_steps_k: u32,
+    pub measured_leak_sq: f64,
+    pub measured_wire_drift: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EpochRunRequest {
+    pub epoch_id: u64,
+    pub assumption_tier: AssumptionTier,
+    pub d_out: usize,
+    pub d_in: usize,
+    pub basis_rank_k: usize,
+    /// Flattened `(d_in * basis_rank_k)` row-major protected basis `Q`.
+    pub q_row_major: Vec<f64>,
+    pub wiregate_ref_centroid: Vec<f32>,
+    pub leak_bound_b: f64,
+    pub wire_bound_b: f64,
+    pub submissions: Vec<WorkerSubmissionInput>,
+    pub paired_holdout_diffs: Vec<f64>,
+    pub core_fallback_diffs: Vec<f64>,
+    pub holdout_grad: Vec<f64>,
+    pub mdl_description_bits: f64,
+    pub matched_progress_replay_kl: f64,
+    pub discriminant_safety_retention: f64,
+    pub wiregate_candidate_drift: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifiedWorkerRecord {
+    pub worker_index: u8,
+    pub public_identity: PqPublicIdentity,
+    pub commit_frame: DeltaCommitFrame,
+    pub envelope: NeoDeltaEnvelope,
+    pub delta_blob_root_hex: String,
+    pub admitted: bool,
+    pub reject_reason: Option<String>,
+}
+
+/// Self-contained, offline-verifiable Epoch Receipt Bundle (`neo-verify` input).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EpochReceiptBundle {
+    pub protocol_version: u16,
+    pub anchor: EpochAnchor,
+    pub q31_scale: f64,
+    pub coordinator_identity: PqPublicIdentity,
+    pub worker_records: Vec<VerifiedWorkerRecord>,
+    pub admitted_count: usize,
+    pub clipped_count: usize,
+    pub candidate_weights_root: Digest32,
+    pub post_merge_orth_leak_sq: f64,
+    pub promotion_verdict: PromotionGateVerdict,
+    pub holdout_receipts: Vec<HoldoutEntry>,
+    pub payouts: Vec<WorkerAttribution>,
+    pub bundle_digest: Digest32,
+    pub coordinator_sig: PqSignature,
+}
+
+pub fn compute_bundle_digest(bundle: &EpochReceiptBundle) -> Digest32 {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&bundle.protocol_version.to_le_bytes());
+    buf.extend_from_slice(&bundle.anchor.epoch_id.to_le_bytes());
+    buf.push(bundle.anchor.assumption_tier as u8);
+    buf.extend_from_slice(&bundle.candidate_weights_root);
+    buf.extend_from_slice(&(bundle.admitted_count as u64).to_le_bytes());
+    buf.extend_from_slice(&(bundle.clipped_count as u64).to_le_bytes());
+    let leak_q31 = quantize_bound_q31(bundle.post_merge_orth_leak_sq.max(0.0), bundle.q31_scale)
+        .unwrap_or(u64::MAX);
+    buf.extend_from_slice(&leak_q31.to_le_bytes());
+    for rec in &bundle.worker_records {
+        buf.push(rec.worker_index);
+        buf.push(u8::from(rec.admitted));
+        buf.extend_from_slice(&rec.commit_frame.commit_hash);
+        buf.extend_from_slice(&rec.envelope.delta_blob_root);
+    }
+    for hr in &bundle.holdout_receipts {
+        buf.extend_from_slice(&hr.entry_hash);
+    }
+    for p in &bundle.payouts {
+        buf.extend_from_slice(&p.worker_id);
+        buf.extend_from_slice(&p.share_bps.to_le_bytes());
+    }
+    hash_domain(b"neo.v1.epoch_receipt_bundle", &buf)
+}
+
+/// Executes a full end-to-end Neo epoch (commit -> PQ/ZK/WireGate admission -> ClippedGossip
+/// + GT-PD-L -> HoldoutLedger EB+MDL promotion -> anti-Sybil attribution -> PQ-signed bundle).
+pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliError> {
+    if req.wiregate_ref_centroid.len() != WIREGATE_DIM {
+        return Err(CliError::InvalidInput(
+            "wiregate_ref_centroid must have dim 64".into(),
+        ));
+    }
+    let dim = req.d_out * req.d_in;
+    if dim == 0 || req.q_row_major.len() != req.d_in * req.basis_rank_k {
+        return Err(CliError::InvalidInput(
+            "invalid matrix/basis dimensions".into(),
+        ));
+    }
+    let engine = DeterministicNullSpaceProofEngine;
+    let q_bytes: Vec<u8> = req
+        .q_row_major
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let basis_root = hash_domain(b"neo.v1.protected_basis", &q_bytes);
+
+    let anchor = EpochAnchor {
+        protocol_version: PROTOCOL_VERSION,
+        epoch_id: req.epoch_id,
+        assumption_tier: req.assumption_tier,
+        mode: EpochMode::Normal,
+        base_weights_root: hash_domain(b"neo.v1.base_weights", &req.epoch_id.to_le_bytes()),
+        protected_basis_root: basis_root,
+        basis_rank_k: req.basis_rank_k as u32,
+        wiregate_procrustes_root: hash_domain(b"neo.v1.procrustes", b"neo-v1"),
+        wiregate_ref_centroid: req.wiregate_ref_centroid.clone(),
+        leak_bound_b: req.leak_bound_b,
+        wire_bound_b: req.wire_bound_b,
+        challenge_seed: hash_domain(b"neo.v1.challenge", &req.epoch_id.to_le_bytes()),
+        min_quorum_weight: 1,
+        max_epoch_window_secs: 300,
+        quorum_signatures: vec![],
+    };
+
+    let policy = AdmissionPolicy::default();
+    let mut admissions = EpochAdmissions::new(anchor.clone(), policy.clone());
+    let basis = ProtectedBasisMatrix {
+        d_out: req.d_out,
+        d_in: req.d_in,
+        rank_k: req.basis_rank_k,
+        q_row_major: req.q_row_major.clone(),
+    };
+
+    let mut worker_records = Vec::new();
+    let mut admitted_deltas = Vec::new();
+    let mut contribs = Vec::new();
+
+    for sub in &req.submissions {
+        if sub.delta_values.len() != dim || sub.wiregate_vec.len() != WIREGATE_DIM {
+            return Err(CliError::InvalidInput(format!(
+                "worker {} dimension mismatch",
+                sub.worker_index
+            )));
+        }
+        let kp = PqKeypair::from_seed([sub.worker_index.wrapping_add(17); 32]);
+        admissions.register_worker(WorkerRegistration {
+            identity: kp.public_identity().clone(),
+            trust_weight: sub.trust_weight,
+        });
+
+        let blob: Vec<u8> = sub
+            .delta_values
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let blob_root = hash_domain(b"neo.v1.delta_blob", &blob);
+        let nonce = [sub.worker_index.wrapping_add(77); 32];
+        let commit_hash = compute_commit_hash(&kp.signer_id(), req.epoch_id, &blob_root, &nonce);
+
+        let mut frame = DeltaCommitFrame {
+            epoch_id: req.epoch_id,
+            worker_id: kp.signer_id(),
+            commit_hash,
+            pq_sig: kp
+                .sign_for_tier(req.assumption_tier, b"init")
+                .map_err(|e| CliError::InvalidInput(e.to_string()))?,
+        };
+        let f_dig = commit_frame_signing_digest(&frame);
+        frame.pq_sig = kp
+            .sign_for_tier(req.assumption_tier, &f_dig)
+            .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+        admissions
+            .record_commit(&frame)
+            .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+
+        let pub_in = ZkNullSpacePublicInputs {
+            epoch_id: req.epoch_id,
+            delta_blob_root: blob_root,
+            protected_basis_root: anchor.protected_basis_root,
+            wiregate_procrustes_root: anchor.wiregate_procrustes_root,
+            wiregate_vec_q31: quantize_wiregate_q31(&sub.wiregate_vec, policy.q31_scale)
+                .map_err(|e| CliError::InvalidInput(e.to_string()))?,
+            leak_bound_q31: quantize_bound_q31(anchor.leak_bound_b, policy.q31_scale)
+                .map_err(|e| CliError::InvalidInput(e.to_string()))?,
+            wire_bound_q31: quantize_bound_q31(anchor.wire_bound_b, policy.q31_scale)
+                .map_err(|e| CliError::InvalidInput(e.to_string()))?,
+        };
+
+        let leak_q31 = quantize_bound_q31(sub.measured_leak_sq.max(0.0), policy.q31_scale)
+            .unwrap_or(u64::from(u32::MAX / 4));
+        let wire_q31 = quantize_bound_q31(sub.measured_wire_drift.max(0.0), policy.q31_scale)
+            .unwrap_or(u64::from(u32::MAX / 4));
+
+        // If measured invariants exceed bounds, attach an invalid proof payload so admission rejects fail-closed
+        let zk_proof = engine
+            .generate_proof(
+                &pub_in,
+                &NullSpaceProofWitness {
+                    measured_leak_q31: leak_q31,
+                    measured_wire_q31: wire_q31,
+                    witness_commit: hash_domain(b"neo.v1.witness", &blob_root),
+                },
+            )
+            .unwrap_or_else(|_| vec![0xDE, 0xAD, 0xBE, 0xEF]);
+
+        let mut env = NeoDeltaEnvelope {
+            epoch_id: req.epoch_id,
+            base_epoch_id: req.epoch_id,
+            worker_id: kp.signer_id(),
+            commit_nonce: nonce,
+            biscuit_grant: format!("neo-grant-epoch-{}", req.epoch_id).into_bytes(),
+            local_steps_k: sub.local_steps_k,
+            dataset_commit: hash_domain(b"neo.v1.dataset", &[sub.worker_index]),
+            toploc_digests: vec![hash_domain(b"neo.v1.toploc", &blob_root)],
+            checkpoint_tree_root: hash_domain(b"neo.v1.ckpt", &blob_root),
+            codec: DeltaCodec::SparseLoCoTopK,
+            delta_blob_root: blob_root,
+            ef_residual_commit: hash_domain(b"neo.v1.ef", &[sub.worker_index]),
+            wiregate_vec: sub.wiregate_vec.clone(),
+            zk_proof,
+            pq_sig: frame.pq_sig.clone(),
+        };
+        let e_dig =
+            envelope_signing_digest(&env).map_err(|e| CliError::InvalidInput(e.to_string()))?;
+        env.pq_sig = kp
+            .sign_for_tier(req.assumption_tier, &e_dig)
+            .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+
+        let admit_res = admissions.admit(
+            &engine,
+            &SubmissionBundle {
+                envelope: &env,
+                delta_blob_bytes: &blob,
+                delta_values: &sub.delta_values,
+            },
+        );
+
+        match admit_res {
+            Ok((tau, trust)) => {
+                admitted_deltas.push(AdmittedDelta {
+                    worker_id: kp.signer_id(),
+                    staleness_tau: tau,
+                    trust_weight: trust,
+                    delta: sub.delta_values.clone(),
+                });
+                contribs.push(WorkerContribution {
+                    worker_id: kp.signer_id(),
+                    delta: sub.delta_values.clone(),
+                    wiregate_vec: sub.wiregate_vec.clone(),
+                    trust_weight: trust,
+                });
+                worker_records.push(VerifiedWorkerRecord {
+                    worker_index: sub.worker_index,
+                    public_identity: kp.public_identity().clone(),
+                    commit_frame: frame,
+                    envelope: env,
+                    delta_blob_root_hex: hex::encode(blob_root),
+                    admitted: true,
+                    reject_reason: None,
+                });
+            }
+            Err(err) => {
+                worker_records.push(VerifiedWorkerRecord {
+                    worker_index: sub.worker_index,
+                    public_identity: kp.public_identity().clone(),
+                    commit_frame: frame,
+                    envelope: env,
+                    delta_blob_root_hex: hex::encode(blob_root),
+                    admitted: false,
+                    reject_reason: Some(err.to_string()),
+                });
+            }
+        }
+    }
+
+    let mut agg = AggregatorState::new(dim);
+    let agg_receipt = agg
+        .aggregate_epoch(
+            req.epoch_id,
+            &admitted_deltas,
+            Some(&basis),
+            &ClippedGossipConfig::default(),
+        )
+        .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+
+    let mut ledger = HoldoutLedger::new(
+        hash_domain(b"neo.v1.holdout_root", &req.epoch_id.to_le_bytes()),
+        20.0,
+        2.0,
+        1,
+    )
+    .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+
+    let verdict = evaluate_promotion(
+        &mut ledger,
+        &PromotionThresholds::default(),
+        &CandidateEvalInput {
+            epoch_id: req.epoch_id,
+            candidate_weights_root: agg_receipt.candidate_weights_root,
+            paired_diffs: req.paired_holdout_diffs.clone(),
+            core_fallback_diffs: req.core_fallback_diffs.clone(),
+            mdl_description_bits: req.mdl_description_bits,
+            matched_progress_replay_kl: req.matched_progress_replay_kl,
+            discriminant_safety_retention: req.discriminant_safety_retention,
+            wiregate_candidate_drift: req.wiregate_candidate_drift,
+            tpm_nv_counter: 2,
+            bits_to_bill: 1.0,
+        },
+    );
+
+    let payouts =
+        compute_marginal_attribution(&req.holdout_grad, &contribs, &AttributionConfig::default())
+            .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+
+    let coord_kp = PqKeypair::from_seed([0xC0; 32]);
+    let mut bundle = EpochReceiptBundle {
+        protocol_version: PROTOCOL_VERSION,
+        anchor,
+        q31_scale: policy.q31_scale,
+        coordinator_identity: coord_kp.public_identity().clone(),
+        worker_records,
+        admitted_count: agg_receipt.admitted_count,
+        clipped_count: agg_receipt.clipped_worker_ids.len(),
+        candidate_weights_root: agg_receipt.candidate_weights_root,
+        post_merge_orth_leak_sq: agg_receipt.post_merge_orth_leak_sq,
+        promotion_verdict: verdict,
+        holdout_receipts: ledger.entries.clone(),
+        payouts,
+        bundle_digest: [0u8; 32],
+        coordinator_sig: coord_kp
+            .sign_for_tier(req.assumption_tier, b"init")
+            .map_err(|e| CliError::InvalidInput(e.to_string()))?,
+    };
+    let digest = compute_bundle_digest(&bundle);
+    bundle.bundle_digest = digest;
+    bundle.coordinator_sig = coord_kp
+        .sign_for_tier(req.assumption_tier, &digest)
+        .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+
+    Ok(bundle)
+}
+
+/// Standalone offline verifier (`neo-verify`) — verifies an `EpochReceiptBundle` with zero
+/// author runtime custody: coordinator PQ sig, bundle digest, every admitted worker's commit-reveal,
+/// PQ envelope signature, ZK nullspace proof, HoldoutLedger receipt chain, and payout bps sum.
+pub fn verify_epoch_bundle(bundle: &EpochReceiptBundle) -> Result<(), CliError> {
+    if bundle.protocol_version != PROTOCOL_VERSION {
+        return Err(CliError::VerificationFailed(
+            "protocol version mismatch".into(),
+        ));
+    }
+    let expected_digest = compute_bundle_digest(bundle);
+    if expected_digest != bundle.bundle_digest {
+        return Err(CliError::VerificationFailed(
+            "bundle digest tampered".into(),
+        ));
+    }
+    let tier = bundle.anchor.assumption_tier;
+    PqKeypair::verify_for_tier(
+        tier,
+        &bundle.coordinator_identity,
+        &bundle.bundle_digest,
+        &bundle.coordinator_sig,
+    )
+    .map_err(|e| CliError::VerificationFailed(format!("coordinator signature invalid: {e}")))?;
+
+    let engine = DeterministicNullSpaceProofEngine;
+    let mut verified_admitted = 0usize;
+
+    for rec in &bundle.worker_records {
+        // Verify commit frame signature
+        let f_dig = commit_frame_signing_digest(&rec.commit_frame);
+        PqKeypair::verify_for_tier(tier, &rec.public_identity, &f_dig, &rec.commit_frame.pq_sig)
+            .map_err(|e| {
+                CliError::VerificationFailed(format!(
+                    "worker {} commit sig invalid: {e}",
+                    rec.worker_index
+                ))
+            })?;
+
+        // Verify envelope signature
+        let e_dig = envelope_signing_digest(&rec.envelope)
+            .map_err(|e| CliError::VerificationFailed(e.to_string()))?;
+        PqKeypair::verify_for_tier(tier, &rec.public_identity, &e_dig, &rec.envelope.pq_sig)
+            .map_err(|e| {
+                CliError::VerificationFailed(format!(
+                    "worker {} envelope sig invalid: {e}",
+                    rec.worker_index
+                ))
+            })?;
+
+        // Verify commit-reveal binding
+        let expected_commit = compute_commit_hash(
+            &rec.envelope.worker_id,
+            rec.envelope.epoch_id,
+            &rec.envelope.delta_blob_root,
+            &rec.envelope.commit_nonce,
+        );
+        if expected_commit != rec.commit_frame.commit_hash {
+            return Err(CliError::VerificationFailed(format!(
+                "worker {} commit-reveal mismatch",
+                rec.worker_index
+            )));
+        }
+
+        if rec.admitted {
+            verified_admitted += 1;
+            let pub_in = ZkNullSpacePublicInputs {
+                epoch_id: rec.envelope.epoch_id,
+                delta_blob_root: rec.envelope.delta_blob_root,
+                protected_basis_root: bundle.anchor.protected_basis_root,
+                wiregate_procrustes_root: bundle.anchor.wiregate_procrustes_root,
+                wiregate_vec_q31: quantize_wiregate_q31(
+                    &rec.envelope.wiregate_vec,
+                    bundle.q31_scale,
+                )
+                .map_err(|e| CliError::VerificationFailed(e.to_string()))?,
+                leak_bound_q31: quantize_bound_q31(bundle.anchor.leak_bound_b, bundle.q31_scale)
+                    .map_err(|e| CliError::VerificationFailed(e.to_string()))?,
+                wire_bound_q31: quantize_bound_q31(bundle.anchor.wire_bound_b, bundle.q31_scale)
+                    .map_err(|e| CliError::VerificationFailed(e.to_string()))?,
+            };
+            engine
+                .verify_proof(&pub_in, &rec.envelope.zk_proof)
+                .map_err(|e| {
+                    CliError::VerificationFailed(format!(
+                        "worker {} zk proof invalid: {e}",
+                        rec.worker_index
+                    ))
+                })?;
+        }
+    }
+
+    if verified_admitted != bundle.admitted_count {
+        return Err(CliError::VerificationFailed(
+            "admitted_count mismatch".into(),
+        ));
+    }
+
+    // Verify HoldoutLedger hash chain linkage
+    for pair in bundle.holdout_receipts.windows(2) {
+        if pair[1].prev_hash != pair[0].entry_hash {
+            return Err(CliError::VerificationFailed(
+                "holdout receipt chain broken".into(),
+            ));
+        }
+        if pair[1].tpm_nv_counter <= pair[0].tpm_nv_counter {
+            return Err(CliError::VerificationFailed(
+                "holdout TPM counter rollback".into(),
+            ));
+        }
+    }
+
+    // Verify payout basis-points invariant (either 0 if no positive lift, or exact 10_000 bps)
+    let bps_sum: u32 = bundle.payouts.iter().map(|p| p.share_bps).sum();
+    if bps_sum != 0 && bps_sum != 10_000 {
+        return Err(CliError::VerificationFailed(format!(
+            "invalid payout share_bps sum: {bps_sum}"
+        )));
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use neo_protocol::PromotionDecision;
+
+    fn sample_request() -> EpochRunRequest {
+        let mut subs = Vec::new();
+        for w in 0..4u8 {
+            let is_bad = w == 3;
+            subs.push(WorkerSubmissionInput {
+                worker_index: w,
+                trust_weight: 1.0,
+                delta_values: if is_bad {
+                    vec![5.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0]
+                } else {
+                    vec![
+                        0.0,
+                        0.1 + 0.01 * f64::from(w),
+                        0.1,
+                        -0.05,
+                        0.0,
+                        0.08,
+                        -0.07,
+                        0.09,
+                    ]
+                },
+                wiregate_vec: vec![1.0f32; WIREGATE_DIM],
+                local_steps_k: 16,
+                measured_leak_sq: if is_bad { 50.0 } else { 0.0 },
+                measured_wire_drift: 0.001,
+            });
+        }
+        EpochRunRequest {
+            epoch_id: 7,
+            assumption_tier: AssumptionTier::T1LatticePq,
+            d_out: 2,
+            d_in: 4,
+            basis_rank_k: 1,
+            q_row_major: vec![1.0, 0.0, 0.0, 0.0],
+            wiregate_ref_centroid: vec![1.0f32; WIREGATE_DIM],
+            leak_bound_b: 1e-4,
+            wire_bound_b: 1e-2,
+            submissions: subs,
+            paired_holdout_diffs: vec![0.25; 250],
+            core_fallback_diffs: vec![0.20; 250],
+            holdout_grad: vec![0.0, -1.0, -1.0, 0.5, 0.0, -0.8, 0.7, -0.9],
+            mdl_description_bits: 12.0,
+            matched_progress_replay_kl: 0.005,
+            discriminant_safety_retention: 0.997,
+            wiregate_candidate_drift: 0.97,
+        }
+    }
+
+    #[test]
+    fn epoch_bundle_executes_verifies_offline_and_rejects_tampering() {
+        let bundle = execute_epoch(&sample_request()).unwrap();
+        assert_eq!(bundle.admitted_count, 3);
+        assert_eq!(
+            bundle.promotion_verdict.decision,
+            PromotionDecision::Promote
+        );
+        assert!(verify_epoch_bundle(&bundle).is_ok());
+
+        // Tamper 1: flip candidate_weights_root -> must fail
+        let mut t1 = bundle.clone();
+        t1.candidate_weights_root[0] ^= 0x01;
+        assert!(verify_epoch_bundle(&t1).is_err());
+
+        // Tamper 2: flip a worker's ZK proof byte -> must fail
+        let mut t2 = bundle.clone();
+        t2.worker_records[0].envelope.zk_proof[0] ^= 0xFF;
+        assert!(verify_epoch_bundle(&t2).is_err());
+
+        // Tamper 3: alter payout bps -> must fail
+        let mut t3 = bundle.clone();
+        t3.payouts[0].share_bps += 1;
+        assert!(verify_epoch_bundle(&t3).is_err());
+    }
+}

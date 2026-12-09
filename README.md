@@ -2,7 +2,7 @@
 
 **Proof-Carrying Asynchronous Consensus Training & Sovereign Intelligence Substrate**
 
-> **Status:** `v0.1.0-phase0-phase1-scaffold` · **Evidence Ceiling:** `L1: LocalDevelopmentUnreviewed` for Phase 0/1 Rust+Python unit/integration suites and synthetic B1/B2 smoke harnesses (no real-weight `Qwen3-1.7B` multi-node training run executed yet; all cited LLM numbers belong strictly to their linked sibling repositories or published papers).
+> **Status:** `v0.2.0-end-to-end-vertical-slice` · **Evidence Ceiling:** `L1: LocalDevelopmentUnreviewed` for the full Rust + PyTorch + Lean 4 + Foundry end-to-end vertical slice and B1–B4 smoke harnesses (no real-weight `Qwen3-1.7B` multi-node WAN training run executed yet; all cited LLM numbers belong strictly to their linked sibling repositories or published papers).
 
 Neo is the end-to-end architectural specification, mathematical foundation, benchmark protocol, and execution roadmap for **truly decentralized, verifiable, post-quantum, censorship-resistant AI training and continual post-training**.
 
@@ -119,15 +119,19 @@ Neo inherits the hard-won methodological lessons documented in our portfolio's i
 
 ---
 
-## Phase 0 & Phase 1 Code Layout
+## End-to-End Code Layout
 
 - `crates/neo-protocol/` — Canonical BLAKE3 domain hashing, commit-reveal hashes, Merkle trees, canonical `M31` quantization, wire envelopes (`EpochAnchor`, `DeltaCommitFrame`, `NeoDeltaEnvelope`), monotonic `AssumptionTier` (`T0..T3`), and `neo_golden` cross-language parity binary.
 - `crates/neo-custody/` — Fail-closed PQ custody (`T1` hybrid Ed25519 + ML-DSA-65, `T2` hash-only SLH-DSA-SHA2-128f), bit-priced `HoldoutLedger` with rollback protection and dual-route certification, and `UpdateProofEngine` with 14 adversarial mutation rejection tests.
 - `crates/neo-aggregator/` — 7-stage fail-closed admission pipeline + `ClippedGossip` (arrival-order-invariant MAD clipping) + leaky `GT-PD-L` gradient tracking + cumulative QR post-merge projection.
 - `crates/neo-governor/` — Anytime-valid Empirical-Bernstein + Elias-MDL `e`-process, non-compensating multi-axis promotion gate, and anti-Sybil cosine-discounted marginal-lift attribution.
-- `python/neo_worker/` — Bit-exact Rust-parity BLAKE3/protocol hashing, `NullSpace-MuLoCo` inner loop, `Ozaki-RNS` deterministic integer-sliced projection, Muon polar orthogonalization, projected `SparseLoCo` error feedback, and 256-byte `WireGate` monitor.
-- `benchmarks/b1_continual_merge/` & `benchmarks/b2_byzantine/` — Pre-registered KG-1 (with rank-matched random-basis control) and KG-2 (4 Byzantine/adaptive attacker classes) smoke harnesses.
-- `scripts/check` — Single-command repository verification gate (`cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `ruff`, `pytest` including Rust↔Python golden-hash parity, and path-leak hygiene).
+- `crates/neo-bisect/` — Verde-style `O(log K)` refereed checkpoint bisection isolating dishonest provers in exact `⌈log₂ K⌉` rounds and slashing false challengers.
+- `crates/neo-cli/` — `neo_node` end-to-end epoch coordinator binary and standalone offline `neo_verify` PQ receipt-bundle verifier binary.
+- `python/neo_worker/` — Bit-exact Rust-parity BLAKE3/protocol hashing, `NullSpace-MuLoCo` inner loop, `Ozaki-RNS` projection, Muon polar orthogonalization, `SparseLoCo` EF, 256-byte `WireGate`, real PyTorch Transformer LoRA (`NullSpaceLoRALinear` + `TinyCausalTransformer`), `TOPLOC` logit polynomial fingerprints, `DeMo` DCT momentum codec, and live Python→Rust `neo_node`/`neo_verify` orchestrator.
+- `formal/lean/` — Machine-checked Lean 4 formal proofs (zero `sorry`) for `Neo.ConsensusNullSpace`, `Neo.StalenessQuorum` (including Verde bisection soundness), and `Neo.AttributionSybil` (anti-Sybil non-amplification, escrow budget conservation, non-compensating safety gate).
+- `contracts/` — `NeoCommonsEscrow.sol` proof-carrying settlement + Verde bisection slashing contract with Foundry unit and 256-run fuzz solvency tests.
+- `benchmarks/` — Pre-registered `B1` continual merge (`KG-1` + random-basis control), `B2` Byzantine/adaptive robustness (`KG-2`), `B3` async stale-peer churn & arrival-order invariance, and `B4` determinism & proof overhead smoke harnesses.
+- `scripts/check` — Single-command 8-gate repository verifier (`cargo fmt`, `cargo clippy -D warnings`, `cargo test` + CLI bins, `ruff`, `pytest` including PyTorch + live Python→Rust E2E + B1–B4, Lean 4 `lake build` with 0 `sorry`, Foundry `forge test`, and path-leak hygiene).
 
 ```bash
 ./scripts/check

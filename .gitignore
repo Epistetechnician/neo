@@ -18,8 +18,12 @@ venv/
 .ruff_cache/
 *.egg-info/
 
-# Lean 4
+# Lean 4 & Foundry
 .lake/
+formal/lean/.lake/
+contracts/out/
+contracts/cache/
+contracts/broadcast/
 
 # Large model weights, checkpoints, local custody secrets
 *.safetensors

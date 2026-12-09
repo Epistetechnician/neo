@@ -1,0 +1,19 @@
+[package]
+name = "neo-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hex.workspace = true
+neo-aggregator = { path = "../neo-aggregator" }
+neo-bisect = { path = "../neo-bisect" }
+neo-custody = { path = "../neo-custody" }
+neo-governor = { path = "../neo-governor" }
+neo-protocol = { path = "../neo-protocol" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

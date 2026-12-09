@@ -1,0 +1,6 @@
+name = "neo_formal"
+version = "0.1.0"
+defaultTargets = ["Neo"]
+
+[[lean_lib]]
+name = "Neo"

@@ -4,50 +4,74 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "==> [1/6] Rust fmt check"
+export PATH="$HOME/.elan/bin:$HOME/.foundry/bin:$HOME/.cargo/bin:$PATH"
+
+echo "==> [1/8] Rust fmt check"
 if cargo fmt --version >/dev/null 2>&1; then
   cargo fmt --all -- --check
 else
   echo "SKIP: rustfmt not installed on this host"
 fi
 
-echo "==> [2/6] Rust clippy (-D warnings)"
+echo "==> [2/8] Rust clippy (-D warnings)"
 if cargo clippy --version >/dev/null 2>&1; then
   cargo clippy --workspace --all-targets -- -D warnings
 else
   echo "SKIP: clippy not installed on this host"
 fi
 
-echo "==> [3/6] Rust workspace tests (unit + integration)"
+echo "==> [3/8] Rust workspace tests & CLI binaries (neo_node, neo_verify, neo_golden)"
 cargo test --workspace
+cargo build -p neo-cli --bins
 
-echo "==> [4/6] Python lint (ruff)"
+echo "==> [4/8] Python lint (ruff)"
 if command -v ruff >/dev/null 2>&1; then
   ruff check python benchmarks
 else
   echo "SKIP: ruff not installed on this host"
 fi
 
-echo "==> [5/6] Python tests (golden parity + worker unit + B1/B2 benchmark smoke)"
+echo "==> [5/8] Python tests (golden parity + PyTorch LoRA/TOPLOC/DeMo + live Python->Rust E2E + B1..B4)"
 if command -v pytest >/dev/null 2>&1; then
-  pytest -v
+  PYTHONPATH=python:. pytest -v
 elif command -v python3 >/dev/null 2>&1 && python3 -m pytest --version >/dev/null 2>&1; then
-  python3 -m pytest -v
+  PYTHONPATH=python:. python3 -m pytest -v
 else
   echo "SKIP: pytest not installed on this host"
 fi
 
-echo "==> [6/6] Local path leak & hygiene scan"
+echo "==> [6/8] Lean 4 formal proofs (zero sorry)"
+if command -v lake >/dev/null 2>&1; then
+  (
+    cd formal/lean
+    lake build
+    if grep -rnE '^\s*sorry\b|\bby\s+sorry\b|\bsorryAx\b' Neo/ Neo.lean; then
+      echo "ERROR: sorry found in Lean 4 formal proofs"
+      exit 1
+    fi
+  )
+else
+  echo "SKIP: lake (Lean 4) not installed on this host"
+fi
+
+echo "==> [7/8] Solidity settlement & Verde dispute slashing tests (Foundry)"
+if command -v forge >/dev/null 2>&1; then
+  (cd contracts && forge test -v)
+else
+  echo "SKIP: forge (Foundry) not installed on this host"
+fi
+
+echo "==> [8/8] Local path leak & hygiene scan"
 if command -v rg >/dev/null 2>&1; then
-  if rg -n '/Users/|/home/[a-z]' docs crates python benchmarks README.md AGENTS.md; then
+  if rg -n '/Users/|/home/[a-z]' docs crates python benchmarks formal/lean/Neo contracts/src contracts/test README.md AGENTS.md; then
     echo "ERROR: Local machine path leak detected"
     exit 1
   fi
 else
-  if grep -rnE '/Users/|/home/[a-z]' docs crates python benchmarks README.md AGENTS.md; then
+  if grep -rnE '/Users/|/home/[a-z]' docs crates python benchmarks formal/lean/Neo contracts/src contracts/test README.md AGENTS.md; then
     echo "ERROR: Local machine path leak detected"
     exit 1
   fi
 fi
 
-echo "==> ALL NEO PHASE 0 / PHASE 1 GATES PASSED"
+echo "==> ALL NEO END-TO-END GATES PASSED"

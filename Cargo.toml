@@ -5,6 +5,8 @@ members = [
     "crates/neo-custody",
     "crates/neo-aggregator",
     "crates/neo-governor",
+    "crates/neo-bisect",
+    "crates/neo-cli",
 ]
 
 [workspace.package]

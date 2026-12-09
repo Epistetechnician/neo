@@ -267,6 +267,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "neo-bisect"
+version = "0.1.0"
+dependencies = [
+ "neo-protocol",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "neo-cli"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "neo-aggregator",
+ "neo-bisect",
+ "neo-custody",
+ "neo-governor",
+ "neo-protocol",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "neo-custody"
 version = "0.1.0"
 dependencies = [

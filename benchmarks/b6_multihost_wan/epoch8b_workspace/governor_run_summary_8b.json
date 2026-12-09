@@ -1,0 +1,25 @@
+{
+  "epoch_id": 607,
+  "verify_stdout": "VERIFIED epoch=607 admitted=2 decision=Reject leak=5.765e-34",
+  "verify_ok": true,
+  "genuine_metrics": {
+    "paired_holdout_mean_diff": -0.396875,
+    "core_fallback_mean_diff": -0.371875,
+    "n_holdout": 320,
+    "replay_kl": 3.4859436276674676,
+    "safety_retention": 0.5172413793103449,
+    "pre_holdout_acc": 0.534375,
+    "post_holdout_acc": 0.1375,
+    "pre_reserve_acc": 0.559375,
+    "post_reserve_acc": 0.1875,
+    "sketch_binding_cosine": 0.8757044193766754,
+    "hash_binding": {
+      "hash_verified": [
+        0,
+        1
+      ],
+      "hash_failed": []
+    },
+    "merged_leak_sq": 6.255191677129179e-13
+  }
+}

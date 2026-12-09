@@ -49,3 +49,44 @@ def compute_dr_grpo_advantages(rewards: list[float]) -> list[float]:
         return []
     mean_r = sum(rewards) / len(rewards)
     return [r - mean_r for r in rewards]
+
+
+def _format_gsm8k_prompt(question: str) -> str:
+    return (
+        "Solve the math problem step by step. "
+        "Put your final numeric answer on the last line as `#### <number>`.\n\n"
+        f"Problem: {question.strip()}\n"
+        "Solution:"
+    )
+
+
+def load_gsm8k_problems() -> list[dict]:
+    """GSM8K train-split items with verifiable gold answers (shared-objective WAN sharding:
+    workers take disjoint slices [offset:offset+160])."""
+    from datasets import load_dataset
+
+    ds = load_dataset("openai/gsm8k", "main", split="train")
+    return [
+        {
+            "id": f"train_{i}",
+            "prompt": _format_gsm8k_prompt(ds[i]["question"]),
+            "gold": extract_gsm8k_gold(ds[i]["answer"]),
+            "gold_solution": ds[i]["answer"].strip(),
+        }
+        for i in range(len(ds))
+    ]
+
+
+def load_gsm8k_eval(offset: int, n: int) -> list[dict]:
+    """GSM8K test-split items for sealed holdout / untouched reserve evaluation."""
+    from datasets import load_dataset
+
+    ds = load_dataset("openai/gsm8k", "main", split="test")
+    return [
+        {
+            "id": f"test_{offset + i}",
+            "prompt": _format_gsm8k_prompt(ds[offset + i]["question"]),
+            "gold": extract_gsm8k_gold(ds[offset + i]["answer"]),
+        }
+        for i in range(n)
+    ]

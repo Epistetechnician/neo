@@ -1,0 +1,7 @@
+{
+  "worker_idx": 1,
+  "stdout": "{\"accepted\":true,\"reason\":null,\"worker_seed\":12}\n",
+  "stderr": "",
+  "rc": 0,
+  "leak": 1.947113029108977e-32
+}

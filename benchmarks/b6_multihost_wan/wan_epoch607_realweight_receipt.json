@@ -1,0 +1,75 @@
+{
+ "epoch_id": 607,
+ "milestone": "first real-weight (Qwen3-8B-Base) WAN epoch: training, proof-carrying submission, certified governor verdict, on-chain settlement",
+ "date": "2026-12-09",
+ "scale": {
+  "model": "Qwen/Qwen3-8B-Base",
+  "layers": 36,
+  "lora_rank": 8,
+  "workers": 2,
+  "problems_per_worker": 160,
+  "n_rollouts_per_worker": 640
+ },
+ "wan_mesh": {
+  "coordinator": "Modal datacenter, modal.forward public tunnel",
+  "submissions": "2/2 admitted over genuine public-internet TLS; seeds 11/12; linux neo_mesh_worker inside datacenter (WAN-honest origin)",
+  "admitted_count": 2,
+  "post_merge_orth_leak_sq": 5.76490797888094e-34,
+  "candidate_weights_root": "a3ba55f2b7b7e2dd78ab0c5bbac0e61a0aa41f78c21afa10c2230df14ce863ff",
+  "consensus_delta_norm": 0.5835848344176552
+ },
+ "training_evidence": {
+  "verified_rates": [
+   0.303125,
+   0.140625
+  ],
+  "measured_leak_sq": [
+   1.1196209003700972e-31,
+   1.947113029108977e-32
+  ]
+ },
+ "governor": {
+  "decision": "Reject",
+  "verify_stdout": "VERIFIED epoch=607 admitted=2 decision=Reject leak=5.765e-34",
+  "hash_binding": "both workers' full-scale deltas hash-match wire commitment [0,1]",
+  "sketch_binding_cosine": 0.8757044193766754,
+  "paired_holdout_mean_diff": -0.396875,
+  "pre_post_holdout": [
+   0.534375,
+   0.1375
+  ],
+  "pre_post_reserve": [
+   0.559375,
+   0.1875
+  ],
+  "replay_kl": 3.4859436276674676,
+  "safety_retention": 0.5172413793103449,
+  "n_holdout": 320
+ },
+ "settlement": {
+  "chain": "base-sepolia",
+  "contract": "0x103C3D4BC8690B7D11C55ecBa28894995cc2aCd8",
+  "propose_tx": "0xc8cf1b387dcdb734aa8a6bd284b12d3669396c75e2ea76fb19550b2504a062dd",
+  "finalize_tx": "0xe504534e0f6e060eefb974e7bae10270cdae657cc9881c9f05cc34ffeb7168a8",
+  "finalized_by": "independent challenger EOA",
+  "payouts_bps": [
+   5000,
+   5000
+  ],
+  "note": "reused epoch-604 escrow deployment; proposeEpoch bond comes from depositBond not msg.value"
+ },
+ "honest_negative_result": {
+  "summary": "The gate correctly rejected a genuinely harmful merged update: mean-averaging two disjoint-shard cold-start LoRA deltas DEGRADED the model (holdout 53.4%->13.8%, reserve 55.9%->18.8%, replay KL 3.49) despite both workers improving on their own training shards and near-zero projection leak (1e-31). The semantic firewall certified exact nullspace membership; only the statistical gate caught the harm. This is the strongest evidence yet that the EB+MDL gate is load-bearing at real-weight scale.",
+  "root_cause_hypotheses": [
+   "crude advantage-weighted teacher-forcing loss (written for this milestone, not the exact KG-4 recipe) produces overshoot/noise deltas; verified_rate measured during training is not final-delta quality",
+   "2-worker mean of large-magnitude bf16 deltas across 36 layers may compound errors (KG-4 used 4 workers with its exact recipe)",
+   "no per-worker post-hoc validation before merge: the mesh admits on geometry alone, by design"
+  ],
+  "implication": "genuine WAN Promote at 8B scale requires either the exact KG-4 training recipe in the mesh workers, more workers (>=4), or magnitude clipping tuned to the merge. The pipeline itself (train->submit->verify->evaluate->certify->settle) is now fully operational at real-weight scale."
+ },
+ "limitations": [
+  "single-owner end-to-end; multi-owner L3 still open",
+  "leak/firewall certification covers the compact 16x64 sketch; full-delta correctness is hash-bound but not geometrically proven",
+  "dense 7.2GB deltas stored in Modal volume only (not committed); compact receipts here are hash-bound"
+ ]
+}

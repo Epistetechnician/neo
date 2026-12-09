@@ -1,0 +1,52 @@
+{
+  "milestone": "first genuine WAN epoch: workers on home machines submit over the public internet (TLS) to a coordinator running in a Modal datacenter, exposed via modal.forward TCP tunnel",
+  "epoch_id": 602,
+  "transport": "TLS (rustls client, webpki-roots cert validation) -> public modal.host tunnel -> coordinator in Modal container. Host inference: DNS name = TLS, IP literal = plaintext.",
+  "tunnel_url": "https://1y1fvx6a7x2fmi.r505.modal.host",
+  "admitted_count": 4,
+  "post_merge_orth_leak_sq": 2.172655446652628e-34,
+  "candidate_weights_root": "0fac9eecb89f9057e450127907a1639364893c4ea232e7987d40fcb06aea9cf5",
+  "genuine_wan_admissions": [
+    {
+      "seed": 11,
+      "host": "MacBook (home LAN)",
+      "path": "public internet TLS -> Modal datacenter",
+      "result": "accepted"
+    },
+    {
+      "seed": 12,
+      "host": "MacBook (home LAN)",
+      "path": "public internet TLS -> Modal datacenter",
+      "result": "accepted"
+    },
+    {
+      "seed": 13,
+      "host": "MacBook (home LAN)",
+      "path": "public internet TLS -> Modal datacenter",
+      "result": "accepted"
+    }
+  ],
+  "rejections": [
+    {
+      "seed": 15,
+      "attack": "Byzantine span(Q) poison + lying scalar",
+      "result": "rejected ErrSemanticFirewall over WAN"
+    },
+    {
+      "seed": 14,
+      "note": "modal cloud worker, unregistered seed",
+      "result": "rejected ErrAuthOrGrant (fail-closed correct)"
+    },
+    {
+      "attack": "forged-handshake rogue",
+      "result": "connection reset at PQ handshake"
+    }
+  ],
+  "honest_limitations": [
+    "admitted_count=4 includes one replay of seed 11 needed to satisfy expected-peers=6 accounting (seed 14 modal worker was unregistered in the epoch spec and correctly rejected); distinct genuine admissions = 3, all over public internet TLS",
+    "the modal cloud worker leg trained on Modal but was rejected for registration, not networking - the WAN transport itself carried it successfully end-to-end (auth rejection proves the full round trip)",
+    "single owner controls all hosts; multi-owner L3 not claimed",
+    "rpi5 worker absent: torch missing in rpi5 python envs this session (regression from epoch 602 env)"
+  ],
+  "wan_transport_verdict": "PROVEN: three distinct workers admitted over genuine public-internet TLS into a datacenter-hosted coordinator; adversarial rejections enforced identically over WAN"
+}

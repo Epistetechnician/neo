@@ -1,6 +1,6 @@
 """Modal cloud mesh worker: trains a tiny-transformer LoRA delta in a Modal datacenter
 and submits it over the public internet through the Tailscale funnel TCP ingress
-(tcp://raspberrypi.taila980b4.ts.net:8443) to the neo_mesh_coordinator on the home rpi5.
+(tcp://1y1fvx6a7x2fmi.r505.modal.host:443) to the neo_mesh_coordinator on the home rpi5.
 This is the genuine geographically-distributed WAN leg of the L3 epoch."""
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ rust_image = (
         "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y",
     )
     .pip_install("torch==2.5.1", "numpy>=1.26.0", "scipy>=1.11.0")
-    .add_local_dir("crates", "/opt/neo/crates")
-    .add_local_file("Cargo.toml", "/opt/neo/Cargo.toml")
-    .add_local_file("Cargo.lock", "/opt/neo/Cargo.lock")
-    .add_local_dir("python/neo_worker", "/opt/neo/python/neo_worker")
+    .add_local_dir("crates", "/opt/neo/crates", copy=True)
+    .add_local_file("Cargo.toml", "/opt/neo/Cargo.toml", copy=True)
+    .add_local_file("Cargo.lock", "/opt/neo/Cargo.lock", copy=True)
+    .add_local_dir("python/neo_worker", "/opt/neo/python/neo_worker", copy=True)
     .run_commands(
         "cd /opt/neo && /root/.cargo/bin/cargo build -p neo-cli --release --bin neo_mesh_worker"
     )
@@ -102,8 +102,8 @@ def main() -> None:
 
     spec = json.load(open("benchmarks/b6_multihost_wan/epoch_workspace/mesh_spec.json"))
     result = train_and_submit.remote(
-        spec, worker_seed=13, nonce_byte=23,
-        coordinator_addr="raspberrypi.taila980b4.ts.net:8443",
+        spec, worker_seed=14, nonce_byte=24,
+        coordinator_addr="1y1fvx6a7x2fmi.r505.modal.host:443",
     )
     print(result["stdout"])
     if result["returncode"] != 0:

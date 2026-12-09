@@ -2,7 +2,7 @@
 
 **Proof-Carrying Asynchronous Consensus Training & Sovereign Intelligence Substrate**
 
-> **Status:** `v0.1.0-scope` · **Evidence Ceiling:** `L0: DesignSpec` (no Neo multi-node training run executed yet; all cited numbers belong strictly to their linked sibling repositories or published papers at their respective ceilings).
+> **Status:** `v0.1.0-phase0-phase1-scaffold` · **Evidence Ceiling:** `L1: LocalDevelopmentUnreviewed` for Phase 0/1 Rust+Python unit/integration suites and synthetic B1/B2 smoke harnesses (no real-weight `Qwen3-1.7B` multi-node training run executed yet; all cited LLM numbers belong strictly to their linked sibling repositories or published papers).
 
 Neo is the end-to-end architectural specification, mathematical foundation, benchmark protocol, and execution roadmap for **truly decentralized, verifiable, post-quantum, censorship-resistant AI training and continual post-training**.
 
@@ -111,8 +111,24 @@ Neo inherits the hard-won methodological lessons documented in our portfolio's i
 
 | Level | Label | Meaning |
 | :--- | :--- | :--- |
-| `L0` | `DesignSpec` | Architecture, math, RFC, or preregistered protocol with no executed Neo run (**current Neo ceiling**). |
-| `L1` | `LocalDevelopmentUnreviewed` | Reproducible local or single-operator cloud run with archived hashes and negative controls. |
+| `L0` | `DesignSpec` | Architecture, math, RFC, or preregistered protocol with no executed Neo run. |
+| `L1` | `LocalDevelopmentUnreviewed` | Reproducible local or single-operator run with archived hashes and negative controls (**current ceiling for Phase 0/1 crates, Python worker, and synthetic B1/B2 smoke harnesses**). |
 | `L2` | `MachineAttestedReproduction` | Replayed on independent hardware or attested TEE (Intel TDX / SEV-SNP DCAP) with offline-verified PQ receipts. |
 | `L3` | `MultiHostWANReproduced` | Multi-owner, geographically distributed WAN run across heterogeneous hardware with live adversarial injection and settlement receipts. |
 | `L4` | `ExternalIndependentAudit` | Replicated and audited by an independent external party without author-side runtime custody. |
+
+---
+
+## Phase 0 & Phase 1 Code Layout
+
+- `crates/neo-protocol/` — Canonical BLAKE3 domain hashing, commit-reveal hashes, Merkle trees, canonical `M31` quantization, wire envelopes (`EpochAnchor`, `DeltaCommitFrame`, `NeoDeltaEnvelope`), monotonic `AssumptionTier` (`T0..T3`), and `neo_golden` cross-language parity binary.
+- `crates/neo-custody/` — Fail-closed PQ custody (`T1` hybrid Ed25519 + ML-DSA-65, `T2` hash-only SLH-DSA-SHA2-128f), bit-priced `HoldoutLedger` with rollback protection and dual-route certification, and `UpdateProofEngine` with 14 adversarial mutation rejection tests.
+- `crates/neo-aggregator/` — 7-stage fail-closed admission pipeline + `ClippedGossip` (arrival-order-invariant MAD clipping) + leaky `GT-PD-L` gradient tracking + cumulative QR post-merge projection.
+- `crates/neo-governor/` — Anytime-valid Empirical-Bernstein + Elias-MDL `e`-process, non-compensating multi-axis promotion gate, and anti-Sybil cosine-discounted marginal-lift attribution.
+- `python/neo_worker/` — Bit-exact Rust-parity BLAKE3/protocol hashing, `NullSpace-MuLoCo` inner loop, `Ozaki-RNS` deterministic integer-sliced projection, Muon polar orthogonalization, projected `SparseLoCo` error feedback, and 256-byte `WireGate` monitor.
+- `benchmarks/b1_continual_merge/` & `benchmarks/b2_byzantine/` — Pre-registered KG-1 (with rank-matched random-basis control) and KG-2 (4 Byzantine/adaptive attacker classes) smoke harnesses.
+- `scripts/check` — Single-command repository verification gate (`cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `ruff`, `pytest` including Rust↔Python golden-hash parity, and path-leak hygiene).
+
+```bash
+./scripts/check
+```

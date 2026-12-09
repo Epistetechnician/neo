@@ -1,0 +1,18 @@
+[package]
+name = "neo-governor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+neo-custody = { path = "../neo-custody" }
+neo-protocol = { path = "../neo-protocol" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+neo-aggregator = { path = "../neo-aggregator" }
+
+[lints]
+workspace = true

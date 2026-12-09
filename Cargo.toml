@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/neo-protocol",
+    "crates/neo-custody",
+    "crates/neo-aggregator",
+    "crates/neo-governor",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.91"
+
+[workspace.dependencies]
+blake3 = "1"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+fips204 = { version = "0.5.0", default-features = false, features = ["ml-dsa-65", "default-rng"] }
+fips205 = { version = "0.5.0", default-features = false, features = ["slh-dsa-sha2-128f", "default-rng"] }
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+zeroize = { version = "1.8", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

@@ -1,0 +1,15 @@
+[package]
+name = "neo-aggregator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+neo-custody = { path = "../neo-custody" }
+neo-protocol = { path = "../neo-protocol" }
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

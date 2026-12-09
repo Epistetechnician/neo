@@ -81,7 +81,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         quorum_signatures: vec![],
     };
 
-    let addr: std::net::SocketAddr = sub.coordinator_addr.parse()?;
+    use std::net::ToSocketAddrs;
+    let addr = sub
+        .coordinator_addr
+        .to_socket_addrs()?
+        .next()
+        .ok_or("no address resolved for coordinator")?;
 
     if rogue {
         let mut stream = TcpStream::connect(addr)?;

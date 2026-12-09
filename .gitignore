@@ -1,0 +1,35 @@
+# OS & Editor
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Rust
+target/
+**/*.rs.bk
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Lean 4
+.lake/
+
+# Large model weights, checkpoints, local custody secrets
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.gguf
+*.ckpt
+*.env
+.env.*
+custody/
+weights/
+checkpoints/

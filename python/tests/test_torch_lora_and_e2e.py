@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import numpy as np
-import torch
-from neo_worker.nullspace_muloco import RightNullSpaceBasis
-from neo_worker.orchestrator import run_live_python_rust_epoch
-from neo_worker.torch_lora import (
+import pytest
+
+torch = pytest.importorskip("torch")
+from neo_worker.nullspace_muloco import RightNullSpaceBasis  # noqa: E402
+from neo_worker.orchestrator import run_live_python_rust_epoch  # noqa: E402
+from neo_worker.torch_lora import (  # noqa: E402
     DeMoDCTCodec,
     TinyCausalTransformer,
     compute_replay_kl,

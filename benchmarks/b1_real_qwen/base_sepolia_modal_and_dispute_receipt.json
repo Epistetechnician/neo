@@ -1,0 +1,93 @@
+{
+  "schema": "neo.base_sepolia_modal_settlement_and_verde_slash_receipt.v1",
+  "claim_ceiling": "L2: RemoteModalCudaMultiLayerSingleOperator + LiveBaseSepoliaSettlementAndVerdeSlash",
+  "network": "base-sepolia",
+  "chain_id": 84532,
+  "rpc_url": "https://sepolia.base.org",
+  "escrow_contract": "0x52e9C616039D6e98665552D08D82bB5C46C7959b",
+  "governor_wallet": "0x07C74b97916D59509e709A2beB54bA7440D54Df7",
+  "start_block": 69356341,
+  "end_block": 69356511,
+  "start_balance_wei": 78100382574219,
+  "end_balance_wei": 64287004927353,
+  "epoch_205_modal_settlement": {
+    "epoch_id": 205,
+    "source_receipt": "benchmarks/b1_real_qwen/modal_qwen3_28layer_5epoch_receipt.json",
+    "assumption_tier": 2,
+    "candidate_weights_root": "0x7cdffb0119ca5efb8e34c623be939df0d2cab7e67b28af48b6eadb26e36d48f9",
+    "holdout_ledger_head": "0xd263f6d6d463fe99ee5f50b6f38226429c8c08609e13372578235badbd9ddbc4",
+    "zk_proof_digest": "0x739a391984c541c16f5328a211687e0d4659deeb65f559bc0723090334502998",
+    "pool_wei": 10000000000000,
+    "onchain_status": 3,
+    "onchain_status_label": "Finalized",
+    "claimable_wei": {
+      "0x1111111111111111111111111111111111110001": 2901000000000,
+      "0x1111111111111111111111111111111111110002": 2374000000000,
+      "0x1111111111111111111111111111111111110003": 2520000000000,
+      "0x1111111111111111111111111111111111110004": 2205000000000
+    },
+    "exact_wei_conservation": true,
+    "tx_propose": "0x27d12fad713a7994d48a8a2a123d4727a436546970d2663faa438bc1d7320a43",
+    "tx_propose_url": "https://sepolia.basescan.org/tx/0x27d12fad713a7994d48a8a2a123d4727a436546970d2663faa438bc1d7320a43",
+    "tx_finalize": "0xb62c830dd693ef55c6c264f312c319a81b5610d9f2dbf9afd3826cd2194464a8",
+    "tx_finalize_url": "https://sepolia.basescan.org/tx/0xb62c830dd693ef55c6c264f312c319a81b5610d9f2dbf9afd3826cd2194464a8"
+  },
+  "epoch_206_verde_bisection_slash": {
+    "epoch_id": 206,
+    "total_steps_k": 8,
+    "bisection_rounds": 3,
+    "narrowed_bracket": [
+      5,
+      6
+    ],
+    "committed_byzantine_toploc_root": "0xca428a869c7ea7c35138f8781691d121fb2e5697a56aba3513748c86804b3d51",
+    "pool_returned_wei": 5000000000000,
+    "challenger_bond_wei": 1000000000000,
+    "proposer_bond_slashed_wei": 1000000000000,
+    "proposer_bond_after_wei": 0,
+    "onchain_status": 4,
+    "onchain_status_label": "Slashed",
+    "proposer_slashed": true,
+    "pull_withdraw_cleared_to_zero": true,
+    "tx_propose": "0xde1e6d4e85066c83cf16e652b8b77496f83bb4b30f0263b1a538f667489ea6a1",
+    "tx_propose_url": "https://sepolia.basescan.org/tx/0xde1e6d4e85066c83cf16e652b8b77496f83bb4b30f0263b1a538f667489ea6a1",
+    "tx_open_dispute": "0x0d8f147b2409e68f159eab1994febf4fc08238df4a3381d20386455c070dbdda",
+    "tx_open_dispute_url": "https://sepolia.basescan.org/tx/0x0d8f147b2409e68f159eab1994febf4fc08238df4a3381d20386455c070dbdda",
+    "tx_bisect_steps": [
+      {
+        "round": 1,
+        "agree_at_mid": true,
+        "bracket": [
+          4,
+          8
+        ],
+        "tx": "0x6dc76587859c1162277efc4a6537e8fca720f89fa6a72d340c2581049298aa9c",
+        "url": "https://sepolia.basescan.org/tx/0x6dc76587859c1162277efc4a6537e8fca720f89fa6a72d340c2581049298aa9c"
+      },
+      {
+        "round": 2,
+        "agree_at_mid": false,
+        "bracket": [
+          4,
+          6
+        ],
+        "tx": "0x10ae2e9a4156d527b57c2fc02641d06a7ed1698747317686ae8373112253a20b",
+        "url": "https://sepolia.basescan.org/tx/0x10ae2e9a4156d527b57c2fc02641d06a7ed1698747317686ae8373112253a20b"
+      },
+      {
+        "round": 3,
+        "agree_at_mid": true,
+        "bracket": [
+          5,
+          6
+        ],
+        "tx": "0xdc9836f6fe44414a378b9c7a25d12d0cf6fb256c029bcaa9c014be3f6da212b9",
+        "url": "https://sepolia.basescan.org/tx/0xdc9836f6fe44414a378b9c7a25d12d0cf6fb256c029bcaa9c014be3f6da212b9"
+      }
+    ],
+    "tx_resolve_slash": "0x5816a05c5e951723b95b73459bf172ba55442263bddd8eb073b5779fe3d10cbb",
+    "tx_resolve_slash_url": "https://sepolia.basescan.org/tx/0x5816a05c5e951723b95b73459bf172ba55442263bddd8eb073b5779fe3d10cbb",
+    "tx_withdraw": "0x2dffc0c4c679f7070f0d2fe11b115633a1777791dfa2e06c832f3479fa278980",
+    "tx_withdraw_url": "https://sepolia.basescan.org/tx/0x2dffc0c4c679f7070f0d2fe11b115633a1777791dfa2e06c832f3479fa278980"
+  }
+}

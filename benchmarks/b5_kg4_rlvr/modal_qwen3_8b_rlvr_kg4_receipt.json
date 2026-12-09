@@ -1,0 +1,167 @@
+{
+  "model_id": "Qwen/Qwen3-8B-Base",
+  "gpu_name": "NVIDIA H100 80GB HBM3",
+  "n_layers_adapted": 36,
+  "layer_shape": [
+    4096,
+    12288
+  ],
+  "total_adapted_params": 1811939328,
+  "elapsed_seconds": 786.08,
+  "peak_vram_gib": 34.59,
+  "dataset": "openai/gsm8k (main)",
+  "split_hash_sha256": "19728d661433c957cafb4be29fc19db4e5b74e508ee4f40865cbff659c3f5c53",
+  "n_train_prompts": 160,
+  "n_sealed_holdout": 320,
+  "n_untouched_reserve": 320,
+  "worker_stats": [
+    {
+      "worker_index": 0,
+      "total_rollouts": 160,
+      "verified_hits": 95,
+      "rollout_pass_rate": 0.5938,
+      "positive_groups": 36,
+      "non_trivial_groups": 27
+    },
+    {
+      "worker_index": 1,
+      "total_rollouts": 160,
+      "verified_hits": 109,
+      "rollout_pass_rate": 0.6813,
+      "positive_groups": 38,
+      "non_trivial_groups": 20
+    },
+    {
+      "worker_index": 2,
+      "total_rollouts": 160,
+      "verified_hits": 81,
+      "rollout_pass_rate": 0.5062,
+      "positive_groups": 35,
+      "non_trivial_groups": 30
+    },
+    {
+      "worker_index": 3,
+      "total_rollouts": 160,
+      "verified_hits": 97,
+      "rollout_pass_rate": 0.6062,
+      "positive_groups": 37,
+      "non_trivial_groups": 27
+    }
+  ],
+  "layer35_merged_orth_leak_sq": 9.601512918067101e-10,
+  "pre_rlvr": {
+    "sealed_holdout_acc": 0.440625,
+    "sealed_holdout_format_rate": 0.471875,
+    "untouched_reserve_acc": 0.38125,
+    "untouched_reserve_format_rate": 0.40625,
+    "base_anchor_acc": 0.6875
+  },
+  "post_rlvr": {
+    "sealed_holdout_acc": 0.746875,
+    "sealed_holdout_format_rate": 0.98125,
+    "sealed_holdout_gain": 0.30624999999999997,
+    "untouched_reserve_acc": 0.734375,
+    "untouched_reserve_format_rate": 0.975,
+    "untouched_reserve_gain": 0.353125,
+    "base_anchor_acc": 0.6875,
+    "base_anchor_replay_kl": 0.001645534299314022,
+    "discriminant_safety_retention": 1.0
+  },
+  "sealkv_rollout_backend_pin": {
+    "config_digest_hex": "3097b43a54c2161628a51155b2d0234809d151bfe9a2216c3aec7043c82da8c2",
+    "vllm_engine_args": {
+      "model": "Qwen/Qwen3-8B-Base",
+      "kv_cache_dtype": "sealkv_int3",
+      "block_size": 64,
+      "max_model_len": 65536,
+      "gpu_memory_utilization": 0.9,
+      "tensor_parallel_size": 1,
+      "enable_prefix_caching": true,
+      "sealkv_trellis_window": 8,
+      "sealkv_subtract_channel_offset": true,
+      "sealkv_calibration_free": true
+    }
+  },
+  "real_weight_sealkv_vs_atlaskv": {
+    "bf16_full": {
+      "wire_bytes": 262144,
+      "compression_ratio_vs_bf16": 1.0,
+      "attn_output_cosine_sim": 1.0,
+      "attn_weight_kl": 0.0,
+      "kv_rel_l2_error": 0.0,
+      "top8_attn_overlap": 1.0
+    },
+    "sealkv_2bit_no_offset": {
+      "wire_bytes": 35328,
+      "compression_ratio_vs_bf16": 7.42,
+      "attn_output_cosine_sim": 0.986461,
+      "attn_weight_kl": 0.029024,
+      "kv_rel_l2_error": 0.4761,
+      "top8_attn_overlap": 0.457
+    },
+    "sealkv_2bit": {
+      "wire_bytes": 39424,
+      "compression_ratio_vs_bf16": 6.649,
+      "attn_output_cosine_sim": 0.993225,
+      "attn_weight_kl": 0.002128,
+      "kv_rel_l2_error": 0.28888,
+      "top8_attn_overlap": 0.6797
+    },
+    "sealkv_3bit": {
+      "wire_bytes": 55808,
+      "compression_ratio_vs_bf16": 4.697,
+      "attn_output_cosine_sim": 0.999207,
+      "attn_weight_kl": 0.000405,
+      "kv_rel_l2_error": 0.12313,
+      "top8_attn_overlap": 0.8438
+    },
+    "sealkv_4bit": {
+      "wire_bytes": 72192,
+      "compression_ratio_vs_bf16": 3.631,
+      "attn_output_cosine_sim": 0.999868,
+      "attn_weight_kl": 9e-05,
+      "kv_rel_l2_error": 0.0574,
+      "top8_attn_overlap": 0.9297
+    },
+    "atlaskv_r8": {
+      "wire_bytes": 10320,
+      "compression_ratio_vs_bf16": 25.402,
+      "attn_output_cosine_sim": 0.994886,
+      "attn_weight_kl": 0.001317,
+      "kv_rel_l2_error": 0.41335,
+      "top8_attn_overlap": 0.7109
+    }
+  },
+  "rust_verified_epoch": {
+    "epoch_id": 501,
+    "admitted_count": 4,
+    "rejected_count": 1,
+    "worker4_rejected": true,
+    "worker4_reject_reason": "freivalds full-matrix rejected: lane norm squared 105703035 exceeds bound 1065354",
+    "freivalds_matrix_dims": [
+      16,
+      64,
+      8
+    ],
+    "freivalds_epoch_root_hex": "e94757681fc84d774d86c4474bccb0ee71f8369982db03ca6b5d697f34ed8fb2",
+    "candidate_weights_root_hex": "de17b8479c938ee603008b946e2e6f681bc8f36743bb389fbcd5e35a78cb6afd",
+    "holdout_ledger_head_hex": "5ad01bf02a04dd03a7f396ac78beee57cf6719b6674f39ed69e9ff93b38c9242",
+    "bundle_digest_hex": "45c90e3dd25a959cc9f231aafa73906991b7610f5a3491f5ec2f6912b93fab37",
+    "post_merge_orth_leak_sq": 2.681636942066866e-34,
+    "decision": "Promote",
+    "eb_mdl_lcb": 0.05925369429717575,
+    "core_fallback_lcb": 0.23610264166341222,
+    "matched_progress_replay_kl": 0.001645534299314022,
+    "discriminant_safety_retention": 1.0,
+    "wiregate_candidate_drift": 1.0,
+    "holdout_bits_billed": 1.0,
+    "payouts_bps": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "neo_node_stdout": "",
+    "neo_verify_stdout": "VERIFIED epoch=501 admitted=4 decision=Promote leak=2.682e-34"
+  }
+}

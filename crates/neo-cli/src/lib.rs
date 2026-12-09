@@ -8,8 +8,8 @@ use neo_aggregator::{
     ProtectedBasisMatrix, SubmissionBundle, WorkerRegistration,
 };
 use neo_custody::{
-    CustodyProvider, DeterministicNullSpaceProofEngine, HoldoutEntry, HoldoutLedger,
-    NullSpaceProofWitness, PqKeypair, PqPublicIdentity, UpdateProofEngine,
+    CustodyProvider, HoldoutEntry, HoldoutLedger, NullSpaceProofWitness, PqKeypair,
+    PqPublicIdentity, UpdateProofEngine,
 };
 use neo_governor::{
     compute_marginal_attribution, evaluate_promotion, AttributionConfig, CandidateEvalInput,
@@ -21,6 +21,7 @@ use neo_protocol::{
     Digest32, EpochAnchor, EpochMode, NeoDeltaEnvelope, PqSignature, PromotionGateVerdict,
     ZkNullSpacePublicInputs, PROTOCOL_VERSION, WIREGATE_DIM,
 };
+use neo_stark::StarkUpdateProofEngine;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -137,7 +138,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
             "invalid matrix/basis dimensions".into(),
         ));
     }
-    let engine = DeterministicNullSpaceProofEngine;
+    let engine = StarkUpdateProofEngine;
     let q_bytes: Vec<u8> = req
         .q_row_major
         .iter()
@@ -405,7 +406,7 @@ pub fn verify_epoch_bundle(bundle: &EpochReceiptBundle) -> Result<(), CliError> 
     )
     .map_err(|e| CliError::VerificationFailed(format!("coordinator signature invalid: {e}")))?;
 
-    let engine = DeterministicNullSpaceProofEngine;
+    let engine = StarkUpdateProofEngine;
     let mut verified_admitted = 0usize;
 
     for rec in &bundle.worker_records {

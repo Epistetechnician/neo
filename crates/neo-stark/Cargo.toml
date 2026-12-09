@@ -1,0 +1,17 @@
+[package]
+name = "neo-stark"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bincode.workspace = true
+blake3.workspace = true
+neo-custody = { path = "../neo-custody" }
+neo-protocol = { path = "../neo-protocol" }
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -11,6 +11,7 @@ neo-bisect = { path = "../neo-bisect" }
 neo-custody = { path = "../neo-custody" }
 neo-governor = { path = "../neo-governor" }
 neo-protocol = { path = "../neo-protocol" }
+neo-stark = { path = "../neo-stark" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

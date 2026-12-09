@@ -1,0 +1,118 @@
+{
+  "model_id": "Qwen/Qwen3-1.7B-Base",
+  "device": "mps",
+  "dtype": "torch.bfloat16",
+  "target_layer": "model.layers.24.mlp.down_proj",
+  "weight_shape": [
+    2048,
+    6144
+  ],
+  "basis_rank_k": 64,
+  "lora_rank": 8,
+  "local_steps": 8,
+  "wall_clock_secs": 24.65,
+  "peak_rss_mb": 2436.5,
+  "arms": {
+    "nullspace_muloco": {
+      "name": "nullspace_muloco",
+      "replay_kl": 0.0076816631481051445,
+      "task_loss_before": 6.255815910063878,
+      "task_loss_after": 3.2838588421861092,
+      "task_loss_reduction": 2.9719570678777685,
+      "orth_leak_sq": 7.20336876085248e-13,
+      "merged_delta_fro_norm": 15.519185066223145,
+      "replay_kl_per_unit_lift": 0.002584715382039657
+    },
+    "random_basis_control": {
+      "name": "random_basis_control",
+      "replay_kl": 0.021566133946180344,
+      "task_loss_before": 6.255815910063878,
+      "task_loss_after": 3.1744838711189516,
+      "task_loss_reduction": 3.081332038944926,
+      "orth_leak_sq": 6.6421799659729,
+      "merged_delta_fro_norm": 15.519804000854492,
+      "replay_kl_per_unit_lift": 0.006998964627507254
+    },
+    "unconstrained_lora": {
+      "name": "unconstrained_lora",
+      "replay_kl": 0.011611628346145153,
+      "task_loss_before": 6.255815910063878,
+      "task_loss_after": 3.4030894250317467,
+      "task_loss_reduction": 2.852726485032131,
+      "orth_leak_sq": 4.506340503692627,
+      "merged_delta_fro_norm": 15.521867752075195,
+      "replay_kl_per_unit_lift": 0.0040703616021619295
+    }
+  },
+  "byzantine_attack": {
+    "orth_leak_sq": 1504.89013671875,
+    "wiregate_drift": 3709.169921875
+  },
+  "rust_neo_node_verify": {
+    "epoch_id": 101,
+    "assumption_tier": 2,
+    "admitted_count": 4,
+    "rejected_count": 1,
+    "promotion_verdict": {
+      "epoch_id": 101,
+      "candidate_weights_root": [
+        51,
+        208,
+        186,
+        83,
+        139,
+        194,
+        91,
+        107,
+        241,
+        192,
+        240,
+        230,
+        114,
+        141,
+        37,
+        195,
+        12,
+        73,
+        145,
+        108,
+        239,
+        204,
+        33,
+        87,
+        214,
+        116,
+        98,
+        195,
+        96,
+        132,
+        248,
+        6
+      ],
+      "holdout_bits_billed": 1.0,
+      "mdl_description_bits": 4.0,
+      "eb_mdl_lcb": 0.3272753868121807,
+      "core_fallback_lcb": 0.385037651858843,
+      "matched_progress_replay_kl": 0.007681663148105144,
+      "discriminant_safety_retention": 0.999,
+      "wiregate_candidate_drift": 0.999999701976776,
+      "tpm_nv_counter": 2,
+      "decision": "Promote"
+    },
+    "post_merge_orth_leak_sq": 0.0,
+    "payouts_bps": [
+      3246,
+      1434,
+      3326,
+      1994
+    ],
+    "stark_proof_bytes_worker0": 102120,
+    "candidate_weights_root_hex": "0x33d0ba538bc25b6bf1c0f0e6728d25c30c49916cefcc2157d67462c36084f806",
+    "holdout_ledger_head_hex": "0xad75c71cb46ca7dda60092a1259286858dc1a1bdc9aa001726c8605acb66e844",
+    "bundle_digest_hex": "0x77f9bd12aa3657ce329bc8406b43307391a68ac92f567f8e7ef002154ad08161",
+    "verify_stdout": "VERIFIED epoch=101 admitted=4 decision=Promote leak=0.000e0"
+  },
+  "kg1_nullspace_beats_random_and_unconstrained": true,
+  "kg2_byzantine_rejected_and_stark_verified": true,
+  "claim_ceiling": "L1: LocalDevelopmentRealWeightsUnreviewed"
+}

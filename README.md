@@ -2,7 +2,7 @@
 
 **Proof-Carrying Asynchronous Consensus Training & Sovereign Intelligence Substrate**
 
-> **Status:** `v0.2.0-end-to-end-vertical-slice` · **Evidence Ceiling:** `L1: LocalDevelopmentUnreviewed` for the full Rust + PyTorch + Lean 4 + Foundry end-to-end vertical slice and B1–B4 smoke harnesses (no real-weight `Qwen3-1.7B` multi-node WAN training run executed yet; all cited LLM numbers belong strictly to their linked sibling repositories or published papers).
+> **Status:** `v0.3.0-real-stark-p2p-qwen3-anvil` · **Evidence Ceiling:** `L1: LocalDevelopmentUnreviewed` (includes real 102-bit FRI STARKs over Goldilocks+Ext2/BLAKE3, live multi-peer TCP PQ P2P transport, single-host real-weight `Qwen3-1.7B-Base` `KG-1`/`KG-2` falsification run on Apple MPS, and live local Anvil EVM settlement; multi-host WAN `L3`, Base Sepolia broadcast, and external independent replication `L4` are not yet executed).
 
 Neo is the end-to-end architectural specification, mathematical foundation, benchmark protocol, and execution roadmap for **truly decentralized, verifiable, post-quantum, censorship-resistant AI training and continual post-training**.
 
@@ -122,16 +122,18 @@ Neo inherits the hard-won methodological lessons documented in our portfolio's i
 ## End-to-End Code Layout
 
 - `crates/neo-protocol/` — Canonical BLAKE3 domain hashing, commit-reveal hashes, Merkle trees, canonical `M31` quantization, wire envelopes (`EpochAnchor`, `DeltaCommitFrame`, `NeoDeltaEnvelope`), monotonic `AssumptionTier` (`T0..T3`), and `neo_golden` cross-language parity binary.
-- `crates/neo-custody/` — Fail-closed PQ custody (`T1` hybrid Ed25519 + ML-DSA-65, `T2` hash-only SLH-DSA-SHA2-128f), bit-priced `HoldoutLedger` with rollback protection and dual-route certification, and `UpdateProofEngine` with 14 adversarial mutation rejection tests.
+- `crates/neo-stark/` — Real 102-bit post-quantum FRI STARK prover & verifier over Goldilocks (`p = 2^64 - 2^32 + 1`) + quadratic extension `Ext2` + BLAKE3 Merkle PCS proving `NeoNullSpaceWireGate` update invariants (~102 KiB proof, fail-closed tamper rejection).
+- `crates/neo-custody/` — Fail-closed PQ custody (`T1` hybrid Ed25519 + ML-DSA-65, `T2` hash-only SLH-DSA-SHA2-128f), bit-priced `HoldoutLedger` with rollback protection and dual-route certification, and `UpdateProofEngine` backed by `neo-stark` with 14 adversarial mutation rejection tests.
+- `crates/neo-mesh/` — Live multi-peer authenticated TCP P2P transport with PQ handshake (transcript binding + peer key verification) feeding `neo-aggregator` and rejecting Byzantine payloads & forged handshakes.
 - `crates/neo-aggregator/` — 7-stage fail-closed admission pipeline + `ClippedGossip` (arrival-order-invariant MAD clipping) + leaky `GT-PD-L` gradient tracking + cumulative QR post-merge projection.
 - `crates/neo-governor/` — Anytime-valid Empirical-Bernstein + Elias-MDL `e`-process, non-compensating multi-axis promotion gate, and anti-Sybil cosine-discounted marginal-lift attribution.
 - `crates/neo-bisect/` — Verde-style `O(log K)` refereed checkpoint bisection isolating dishonest provers in exact `⌈log₂ K⌉` rounds and slashing false challengers.
-- `crates/neo-cli/` — `neo_node` end-to-end epoch coordinator binary and standalone offline `neo_verify` PQ receipt-bundle verifier binary.
+- `crates/neo-cli/` — `neo_node` end-to-end epoch coordinator binary and standalone offline `neo_verify` PQ + 102-bit FRI STARK receipt-bundle verifier binary.
 - `python/neo_worker/` — Bit-exact Rust-parity BLAKE3/protocol hashing, `NullSpace-MuLoCo` inner loop, `Ozaki-RNS` projection, Muon polar orthogonalization, `SparseLoCo` EF, 256-byte `WireGate`, real PyTorch Transformer LoRA (`NullSpaceLoRALinear` + `TinyCausalTransformer`), `TOPLOC` logit polynomial fingerprints, `DeMo` DCT momentum codec, and live Python→Rust `neo_node`/`neo_verify` orchestrator.
 - `formal/lean/` — Machine-checked Lean 4 formal proofs (zero `sorry`) for `Neo.ConsensusNullSpace`, `Neo.StalenessQuorum` (including Verde bisection soundness), and `Neo.AttributionSybil` (anti-Sybil non-amplification, escrow budget conservation, non-compensating safety gate).
-- `contracts/` — `NeoCommonsEscrow.sol` proof-carrying settlement + Verde bisection slashing contract with Foundry unit and 256-run fuzz solvency tests.
-- `benchmarks/` — Pre-registered `B1` continual merge (`KG-1` + random-basis control), `B2` Byzantine/adaptive robustness (`KG-2`), `B3` async stale-peer churn & arrival-order invariance, and `B4` determinism & proof overhead smoke harnesses.
-- `scripts/check` — Single-command 8-gate repository verifier (`cargo fmt`, `cargo clippy -D warnings`, `cargo test` + CLI bins, `ruff`, `pytest` including PyTorch + live Python→Rust E2E + B1–B4, Lean 4 `lake build` with 0 `sorry`, Foundry `forge test`, and path-leak hygiene).
+- `contracts/` — `NeoCommonsEscrow.sol` proof-carrying settlement + Verde bisection slashing contract, Foundry unit + 256-run fuzz solvency tests, and `script/SettleNeoEpoch.s.sol` live broadcast script (verified on live Anvil via `scripts/settle_local_anvil.sh`; Base Sepolia broadcast-ready once RPC/key are provided).
+- `benchmarks/` — Pre-registered `B1` continual merge (`KG-1` + random-basis control), `B2` Byzantine/adaptive robustness (`KG-2`), `B3` async stale-peer churn & arrival-order invariance, `B4` determinism & proof overhead, and `b1_real_qwen/` real-weight `Qwen3-1.7B-Base` `KG-1`/`KG-2` falsification runner + receipt (`qwen3_1_7b_kg1_kg2_receipt.json`).
+- `scripts/check` & `scripts/settle_local_anvil.sh` — Single-command 8-gate repository verifier (`cargo fmt`, `cargo clippy -D warnings`, `cargo test` + CLI bins, `ruff`, `pytest`, Lean 4 `lake build`, Foundry `forge test`, path-leak hygiene) plus live local Anvil EVM settlement script.
 
 ```bash
 ./scripts/check

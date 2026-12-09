@@ -5,6 +5,7 @@ import {NeoCommonsEscrow} from "../src/NeoCommonsEscrow.sol";
 
 interface Vm {
     function envUint(string calldata) external returns (uint256);
+    function envOr(string calldata, uint256) external returns (uint256);
     function envBytes32(string calldata) external returns (bytes32);
     function envAddress(string calldata) external returns (address);
     function startBroadcast(uint256 privateKey) external;
@@ -20,30 +21,25 @@ contract SettleNeoEpochScript {
     Vm internal constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     function run() external returns (address escrowAddr) {
-        uint256 deployerKey = VM.envUint("NEO_DEPLOYER_KEY");
         address governor = VM.envAddress("NEO_GOVERNOR_ADDR");
-        uint64 epochId = uint64(VM.envUint("NEO_EPOCH_ID"));
-        uint8 assumptionTier = uint8(VM.envUint("NEO_ASSUMPTION_TIER"));
-        bytes32 candRoot = VM.envBytes32("NEO_CANDIDATE_ROOT");
-        bytes32 ledgerHead = VM.envBytes32("NEO_LEDGER_HEAD");
-        bytes32 zkDigest = VM.envBytes32("NEO_ZK_DIGEST");
-        uint64 challengeWindow = uint64(VM.envUint("NEO_CHALLENGE_WINDOW"));
+        uint256 bondWei = VM.envOr("NEO_BOND_WEI", uint256(0.01 ether));
+        uint256 poolWei = VM.envOr("NEO_POOL_WEI", uint256(0.1 ether));
 
-        VM.startBroadcast(deployerKey);
+        VM.startBroadcast(VM.envUint("NEO_DEPLOYER_KEY"));
 
         NeoCommonsEscrow escrow = new NeoCommonsEscrow(
             governor,
-            challengeWindow,
-            0.01 ether,
-            0.01 ether
+            uint64(VM.envUint("NEO_CHALLENGE_WINDOW")),
+            bondWei,
+            bondWei
         );
-        escrow.depositBond{value: 0.01 ether}();
-        escrow.proposeEpoch{value: 0.1 ether}(
-            epochId,
-            assumptionTier,
-            candRoot,
-            ledgerHead,
-            zkDigest,
+        escrow.depositBond{value: bondWei}();
+        escrow.proposeEpoch{value: poolWei}(
+            uint64(VM.envUint("NEO_EPOCH_ID")),
+            uint8(VM.envUint("NEO_ASSUMPTION_TIER")),
+            VM.envBytes32("NEO_CANDIDATE_ROOT"),
+            VM.envBytes32("NEO_LEDGER_HEAD"),
+            VM.envBytes32("NEO_ZK_DIGEST"),
             governor
         );
 

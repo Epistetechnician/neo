@@ -1,0 +1,55 @@
+{
+  "schema": "neo.base_sepolia_settlement_receipt.v1",
+  "claim_ceiling": "L1: PublicTestnetBaseSepoliaSingleOperator",
+  "network": "base-sepolia",
+  "chain_id": 84532,
+  "rpc_url": "https://sepolia.base.org",
+  "deployer_governor": "0x07C74b97916D59509e709A2beB54bA7440D54Df7",
+  "faucet_tx_hash": "0xfa0f0cbb902c2f25fbbb810f31c29d82a67e715c6354f5e66405d3293fccb476",
+  "faucet_tx_basescan": "https://sepolia.basescan.org/tx/0xfa0f0cbb902c2f25fbbb810f31c29d82a67e715c6354f5e66405d3293fccb476",
+  "escrow_contract": "0x52e9C616039D6e98665552D08D82bB5C46C7959b",
+  "escrow_basescan": "https://sepolia.basescan.org/address/0x52e9C616039D6e98665552D08D82bB5C46C7959b",
+  "start_block": 69342410,
+  "end_block": 69342550,
+  "start_balance_wei": 100000000000000,
+  "end_balance_wei": 78100382574219,
+  "epoch_id": 101,
+  "assumption_tier": 2,
+  "candidate_weights_root": "0x33d0ba538bc25b6bf1c0f0e6728d25c30c49916cefcc2157d67462c36084f806",
+  "holdout_ledger_head": "0xad75c71cb46ca7dda60092a1259286858dc1a1bdc9aa001726c8605acb66e844",
+  "bundle_zk_digest": "0x77f9bd12aa3657ce329bc8406b43307391a68ac92f567f8e7ef002154ad08161",
+  "bond_wei": 1000000000000,
+  "pool_wei": 10000000000000,
+  "broadcast_transactions": [
+    {
+      "type": "CREATE",
+      "function": "constructor",
+      "tx_hash": "0xbe31120c5516d0b6d2e5f9f391a737ad0dbe2b3328a7f5e0a4d62b749b6be90c",
+      "basescan": "https://sepolia.basescan.org/tx/0xbe31120c5516d0b6d2e5f9f391a737ad0dbe2b3328a7f5e0a4d62b749b6be90c"
+    },
+    {
+      "type": "CALL",
+      "function": "depositBond()",
+      "tx_hash": "0x8f997ee2ec8a1ddc037d4c9c48f2a58ad9dbaa56d1549571f758884938bdec09",
+      "basescan": "https://sepolia.basescan.org/tx/0x8f997ee2ec8a1ddc037d4c9c48f2a58ad9dbaa56d1549571f758884938bdec09"
+    },
+    {
+      "type": "CALL",
+      "function": "proposeEpoch(uint64,uint8,bytes32,bytes32,bytes32,address)",
+      "tx_hash": "0xcbb9c243c92f1dc18fd993ced2e36bcdbc7a0401ed28d32a8438465be506cd8f",
+      "basescan": "https://sepolia.basescan.org/tx/0xcbb9c243c92f1dc18fd993ced2e36bcdbc7a0401ed28d32a8438465be506cd8f"
+    }
+  ],
+  "finalize_tx_hash": "0x369369e2f116b6596f5daa78709504d5a9ef064daa274d4a0ef526078916af1e",
+  "finalize_tx_basescan": "https://sepolia.basescan.org/tx/0x369369e2f116b6596f5daa78709504d5a9ef064daa274d4a0ef526078916af1e",
+  "worker_pending_withdrawals_wei": {
+    "0x1111111111111111111111111111111111110001": 3246000000000,
+    "0x1111111111111111111111111111111111110002": 1434000000000,
+    "0x1111111111111111111111111111111111110003": 3326000000000,
+    "0x1111111111111111111111111111111111110004": 1994000000000
+  },
+  "governor_dust_wei": 0,
+  "epoch_status_onchain": 3,
+  "epoch_status_label": "Finalized",
+  "exact_wei_conservation": true
+}

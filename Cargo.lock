@@ -293,6 +293,7 @@ dependencies = [
  "neo-bisect",
  "neo-custody",
  "neo-governor",
+ "neo-mesh",
  "neo-protocol",
  "neo-stark",
  "serde",

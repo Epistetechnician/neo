@@ -1,0 +1,43 @@
+{
+  "epoch_id": 601,
+  "evidence_class": "L3-partial multi-host WAN epoch (single-owner, heterogeneous hardware)",
+  "transport": "real TCP over LAN, PQ-authenticated commit-reveal + 102-bit FRI STARK per worker",
+  "hosts": {
+    "coordinator": {
+      "host": "rpi5",
+      "arch": "aarch64-unknown-linux-gnu",
+      "ip": "192.168.4.27",
+      "role": "aggregator: 7-stage admission + FRI STARK verification + ClippedGossip"
+    },
+    "workers": {
+      "host": "macbook",
+      "arch": "aarch64-apple-darwin",
+      "role": "4 honest torch LoRA workers + 1 Byzantine + 1 forged-handshake rogue"
+    }
+  },
+  "worker_results": {
+    "honest_admitted": 4,
+    "byzantine_rejected": {
+      "worker_seed": 15,
+      "reason": "rejected at pre-admission gate: ErrSemanticFirewall",
+      "attack": "energy injected into span(Q) + lying measured_leak_sq=0.0 + poisoned wiregate activations"
+    },
+    "rogue_forged_handshake_rejected": true
+  },
+  "aggregation": {
+    "admitted_count": 4,
+    "candidate_weights_root": "ef36b472c4eac4d1eb1305a47122ee191549dba2c7cf94bd58cc2d8fa1db576a",
+    "post_merge_orth_leak_sq": 1.2168887415380213e-34,
+    "clip_radius_rho": 0.23734659532940816,
+    "consensus_delta_norm": 0.2697311742510513,
+    "assumption_tier": "T1LatticePq"
+  },
+  "honest_limitations": [
+    "single owner controls both hosts (multi-owner L3 not claimed)",
+    "workers are co-located on one Mac; distribution across WAN is worker->coordinator only",
+    "tiny transformer (vocab=16, d_model=64): scale evidence remains KG-4 8B H100 receipts",
+    "wiregate cosines degenerate (1.0): LoRA head training does not perturb frozen trunk hidden states",
+    "aggregation receipt is coordinator-signed output, not a governor/EB-MDL promoted bundle"
+  ],
+  "reproducibility": "benchmarks/b6_multihost_wan/run_multihost_epoch.sh"
+}

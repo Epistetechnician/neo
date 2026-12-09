@@ -10,6 +10,7 @@ neo-aggregator = { path = "../neo-aggregator" }
 neo-bisect = { path = "../neo-bisect" }
 neo-custody = { path = "../neo-custody" }
 neo-governor = { path = "../neo-governor" }
+neo-mesh = { path = "../neo-mesh" }
 neo-protocol = { path = "../neo-protocol" }
 neo-stark = { path = "../neo-stark" }
 serde.workspace = true

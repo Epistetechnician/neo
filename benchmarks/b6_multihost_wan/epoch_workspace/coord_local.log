@@ -1,0 +1,2 @@
+coordinator listening on 127.0.0.1:9401 epoch=601 expecting 6 peers
+MESH_EPOCH_COMPLETE epoch=601 admitted=4 rejected=1 leak=1.217e-34

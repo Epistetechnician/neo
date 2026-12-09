@@ -105,6 +105,9 @@ def main() -> None:
         "neo_verify_stdout": verify_proc.stdout.strip(),
     }
 
+    bundle_out = OUT_RECEIPT.with_name("modal_qwen3_8b_rlvr_kg4_epoch_bundle.json")
+    bundle_out.write_text(json.dumps(bundle))
+
     receipt = {
         "model_id": raw["model_id"],
         "gpu_name": raw["gpu_name"],

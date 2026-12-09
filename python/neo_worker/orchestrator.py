@@ -176,6 +176,7 @@ def run_live_python_rust_epoch(
 
     return {
         "replay_kl": replay_kl,
+        "request": request,
         "bundle": bundle,
         "node_stdout": node_proc.stdout.strip(),
         "verify_stdout": verify_proc.stdout.strip(),

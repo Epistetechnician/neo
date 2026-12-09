@@ -1,0 +1,14 @@
+{
+  "epoch_id": 604,
+  "verify_stdout": "VERIFIED epoch=604 admitted=4 decision=Reject leak=1.602e-34",
+  "verify_ok": true,
+  "wan_binding_cosine_consensus_vs_mean_honest": 0.999999999983596,
+  "genuine_metrics": {
+    "paired_holdout_mean_diff": 0.0175,
+    "core_fallback_mean_diff": 0.0,
+    "n_holdout": 400,
+    "replay_kl": 0.00845095794647932,
+    "safety_retention": 0.8854166865348816,
+    "wiregate_candidate_cosine": 0.9999999929830458
+  }
+}

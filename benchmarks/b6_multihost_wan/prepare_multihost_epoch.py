@@ -43,7 +43,7 @@ def main() -> None:
 
     worker_seeds = [11, 12, 13, 14, 15]
     spec = {
-        "epoch_id": 603,
+        "epoch_id": 604,
         "d_out": vocab_size,
         "d_in": d_model,
         "basis_rank_k": rank_k,

@@ -93,6 +93,7 @@ def train_and_submit(spec: dict, worker_seed: int, nonce_byte: int, coordinator_
         "stderr": proc.stderr.strip()[-500:],
         "returncode": proc.returncode,
         "leak": float(leak),
+        "submission": sub,
     }
 
 
@@ -103,8 +104,12 @@ def main() -> None:
     spec = json.load(open("benchmarks/b6_multihost_wan/epoch_workspace/mesh_spec.json"))
     result = train_and_submit.remote(
         spec, worker_seed=14, nonce_byte=24,
-        coordinator_addr="20bfby0s777o0s.r487.modal.host:443",
+        coordinator_addr="tgqbwu7hszgbg0.r497.modal.host:443",
     )
     print(result["stdout"])
     if result["returncode"] != 0:
         raise SystemExit(f"modal worker failed: {result['stderr']}")
+    out = "benchmarks/b6_multihost_wan/epoch_workspace/submissions/sub_modal14.json"
+    with open(out, "w") as f:
+        json.dump(result["submission"], f)
+    print(f"modal submission saved to {out}")

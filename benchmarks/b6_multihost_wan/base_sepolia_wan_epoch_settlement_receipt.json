@@ -1,0 +1,26 @@
+{
+  "network": "base-sepolia",
+  "chain_id": 84532,
+  "contract": "NeoCommonsEscrowV2",
+  "escrow_v2_address": "0x103C3D4BC8690B7D11C55ecBa28894995cc2aCd8",
+  "deploy_tx": "0x01f39228d99ccfc1d9d2a6206de66b9f89a7fd1749a1bc4e6da93bfcdec921dc",
+  "proposer_eoa": "0x07C74b97916D59509e709A2beB54bA7440D54Df7",
+  "challenger_eoa": "0xc4456296b8F4A44f2AD3469269Eb0ec52C94fAA8",
+  "epoch_id": 604,
+  "decision": "Reject",
+  "propose_tx": "0x8406ef576274c6e392fea098efa6dac725033fdc1e44af34e30b4e25b957ea2e",
+  "finalize_tx": "0xbec0a70c5292f22f242daab50f76b42a23b86f3e77f791fcecabe10d789db027",
+  "candidate_weights_root": "0x716a9c060a2978ae96e1c224a5d7846fe8a4b576c1e0aff6a7ace2248e91ac32",
+  "bundle_digest": "0xa5d6afe2ae9fd1e6a5bfa7462b9479253c33cfe1711ac81553bc3dd816b5d606",
+  "freivalds_epoch_root": "0x31a207b0c7c6db81d846ee2727ea6498d0612f63e8611cac53025068ced3ae91",
+  "holdout_ledger_head": "0x3e20252ec34e66298b72262b0078eff330709b7b356c291eb5fbc61d6df34f76",
+  "payouts_bps": [
+    3172,
+    2065,
+    3172,
+    1591
+  ],
+  "worker0_pending_wei": "1586000000000 [1.586e12]",
+  "worker3_pending_wei": "795500000000 [7.955e11]",
+  "note": "WAN epoch 604 certified verdict settled permissionlessly; challenge window expired with no dispute; finalize called by independent challenger EOA"
+}

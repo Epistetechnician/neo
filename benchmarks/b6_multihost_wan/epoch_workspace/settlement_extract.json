@@ -1,0 +1,16 @@
+{
+ "selected_settlement_epoch": {
+  "epoch_id": 604,
+  "candidate_weights_root_hex": "716a9c060a2978ae96e1c224a5d7846fe8a4b576c1e0aff6a7ace2248e91ac32",
+  "freivalds_epoch_root_hex": "31a207b0c7c6db81d846ee2727ea6498d0612f63e8611cac53025068ced3ae91",
+  "bundle_digest_hex": "a5d6afe2ae9fd1e6a5bfa7462b9479253c33cfe1711ac81553bc3dd816b5d606",
+  "holdout_ledger_head_hex": "3e20252ec34e66298b72262b0078eff330709b7b356c291eb5fbc61d6df34f76",
+  "payouts_bps": [
+   3172,
+   2065,
+   3172,
+   1591
+  ],
+  "decision": "Reject"
+ }
+}

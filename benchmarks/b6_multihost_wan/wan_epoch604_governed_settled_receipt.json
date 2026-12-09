@@ -1,0 +1,51 @@
+{
+  "milestone": "first WAN epoch wired end-to-end through the EB+MDL promotion governor and settled on-chain: mesh WAN epoch -> genuine paired-holdout eval -> PQ-signed certified verdict (offline neo_verify) -> permissionless settlement on NeoCommonsEscrowV2 (Base Sepolia)",
+  "epoch_id": 604,
+  "wan_layer": {
+    "transport": "TLS over public internet via modal.forward tunnel; coordinator in Modal datacenter",
+    "admissions": "4 distinct honest workers: Mac seeds 11/12/13 + Modal datacenter cloud worker seed 14 (first cloud admission, no replay)",
+    "byzantine_seed15": "rejected ErrSemanticFirewall over WAN",
+    "post_merge_orth_leak_sq": 1.6023288908908042e-34,
+    "consensus_vs_mean_honest_binding_cosine": 0.999999999983596
+  },
+  "governor_layer": {
+    "verify_stdout": "VERIFIED epoch=604 admitted=4 decision=Reject leak=1.602e-34",
+    "decision": "Reject",
+    "genuine_metrics": {
+      "paired_holdout_mean_diff": 0.0175,
+      "core_fallback_mean_diff": 0.0,
+      "n_holdout": 400,
+      "replay_kl": 0.00845095794647932,
+      "safety_retention": 0.8854166865348816,
+      "wiregate_candidate_cosine": 0.9999999929830458
+    },
+    "reject_analysis": [
+      "paired holdout mean diff +0.0175 (n=400): positive but far below what EB+MDL LCB>0.02 requires with mdl=8 bits penalty",
+      "core_fallback (full-sequence exact match) mean diff 0.0: no improvement",
+      "safety_retention 0.885 < 0.99: 11% of protected task-A argmax flips. Largely a tiny-model artifact: near-tied logits in a random 16-vocab transformer mean even ~1e-34-leak perturbations flip argmax; replay_kl 0.0084 stays small. Axis is non-discriminating-noisy in this regime.",
+      "ROOT CAUSE (design flaw, documented per negative-results rule): workers trained on MUTUALLY INCONSISTENT tasks (y=(x+3),(x+4),(x+5) mod 16 are contradictory mappings for identical inputs). The consensus of contradictory deltas cannot yield large positive lift on any single task. Genuine Promote over WAN requires a shared objective with disjoint data shards + more training steps, or real-weight scale (KG-4-style Qwen3-8B LoRA over WAN)."
+    ]
+  },
+  "settlement_layer": {
+    "network": "base-sepolia chainId 84532",
+    "escrow_v2": "0x103C3D4BC8690B7D11C55ecBa28894995cc2aCd8",
+    "propose_tx": "0x8406ef576274c6e392fea098efa6dac725033fdc1e44af34e30b4e25b957ea2e",
+    "finalize_tx": "0xbec0a70c5292f22f242daab50f76b42a23b86f3e77f791fcecabe10d789db027",
+    "finalized_by": "independent challenger EOA after challenge window expired, no dispute",
+    "payouts_bps": [
+      3172,
+      2065,
+      3172,
+      1591
+    ],
+    "bundle_digest": "0xa5d6afe2ae9fd1e6a5bfa7462b9479253c33cfe1711ac81553bc3dd816b5d606",
+    "candidate_weights_root": "0x716a9c060a2978ae96e1c224a5d7846fe8a4b576c1e0aff6a7ace2248e91ac32"
+  },
+  "significance": "the wiring milestone is verdict-independent: every WAN epoch can now terminate in a certified, offline-verifiable, on-chain-settled verdict. Epoch 604 additionally demonstrates the system refusing to certify a weak candidate rather than rubber-stamping it \u2014 the anti-Goodhart gate working as designed on genuine statistics (no hardcoded diffs anywhere in this pipeline).",
+  "honest_limitations": [
+    "single owner controls all hosts and both settlement EOAs; multi-owner L3 not claimed",
+    "tiny model: genuine Promote-level lift requires shared-objective training redesign or 8B-scale weights",
+    "worker payout addresses are synthetic testnet addresses",
+    "governor evaluation ran on the coordinator-side machine post-epoch (governor-as-role); a distributed verifier-mesh governor is future work"
+  ]
+}

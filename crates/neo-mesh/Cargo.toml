@@ -12,7 +12,9 @@ neo-protocol = { path = "../neo-protocol" }
 neo-stark = { path = "../neo-stark" }
 serde.workspace = true
 serde_json.workspace = true
+rustls.workspace = true
 thiserror.workspace = true
+webpki-roots.workspace = true
 
 [lints]
 workspace = true

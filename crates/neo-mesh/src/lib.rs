@@ -357,7 +357,81 @@ pub fn submit_worker_over_tcp(
     let mut stream = TcpStream::connect_timeout(&addr, IO_TIMEOUT)?;
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+    submit_on_stream(
+        &mut stream,
+        anchor,
+        q31_scale,
+        kp,
+        nonce,
+        delta_values,
+        wiregate_vec,
+        measured_leak_sq,
+        measured_wire_drift,
+    )
+}
 
+/// TLS-wrapped worker submission for WAN ingress paths that terminate TLS
+/// (e.g. `tailscale funnel`): the client speaks TLS to the public ingress,
+/// which forwards plaintext to the coordinator. The PQ-authenticated
+/// commit-reveal handshake inside the stream is unchanged.
+#[allow(clippy::too_many_arguments)]
+pub fn submit_worker_over_tls(
+    addr: SocketAddr,
+    server_name: &str,
+    anchor: &EpochAnchor,
+    q31_scale: f64,
+    kp: &PqKeypair,
+    nonce: Digest32,
+    delta_values: Vec<f64>,
+    wiregate_vec: Vec<f32>,
+    measured_leak_sq: f64,
+    measured_wire_drift: f64,
+) -> Result<(bool, Option<String>), MeshError> {
+    use rustls::pki_types::ServerName;
+    use std::sync::Arc;
+
+    // ring backend is acceptable here: transport TLS is defense-in-depth only —
+    // the mesh handshake inside is already PQ-signed (SLH-DSA/ML-DSA).
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let root_store =
+        rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config = rustls::ClientConfig::builder()
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    let name = ServerName::try_from(server_name.to_string())
+        .map_err(|e| MeshError::Protocol(format!("bad tls server name: {e}")))?;
+    let conn = rustls::ClientConnection::new(Arc::new(config), name)
+        .map_err(|e| MeshError::Protocol(format!("tls client init: {e}")))?;
+    let tcp = TcpStream::connect_timeout(&addr, IO_TIMEOUT)?;
+    let _ = tcp.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = tcp.set_write_timeout(Some(IO_TIMEOUT));
+    let mut stream = rustls::StreamOwned::new(conn, tcp);
+    submit_on_stream(
+        &mut stream,
+        anchor,
+        q31_scale,
+        kp,
+        nonce,
+        delta_values,
+        wiregate_vec,
+        measured_leak_sq,
+        measured_wire_drift,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn submit_on_stream<S: std::io::Read + std::io::Write>(
+    mut stream: &mut S,
+    anchor: &EpochAnchor,
+    q31_scale: f64,
+    kp: &PqKeypair,
+    nonce: Digest32,
+    delta_values: Vec<f64>,
+    wiregate_vec: Vec<f32>,
+    measured_leak_sq: f64,
+    measured_wire_drift: f64,
+) -> Result<(bool, Option<String>), MeshError> {
     let tier = anchor.assumption_tier;
     let h_dig = hello_signing_digest(anchor.epoch_id, tier, &nonce, &kp.signer_id());
     let h_sig = kp

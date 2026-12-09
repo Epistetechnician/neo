@@ -4,7 +4,9 @@
 //! signature to probe fail-closed rejection.
 
 use neo_custody::pq::{CustodyProvider, PqKeypair};
-use neo_mesh::{read_frame, submit_worker_over_tcp, write_frame, MeshFrame};
+use neo_mesh::{
+    read_frame, submit_worker_over_tcp, submit_worker_over_tls, write_frame, MeshFrame,
+};
 use neo_protocol::{hash_domain, AssumptionTier, EpochAnchor, EpochMode, PROTOCOL_VERSION};
 use serde::Deserialize;
 use std::net::TcpStream;
@@ -82,6 +84,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     use std::net::ToSocketAddrs;
+    let host = sub.coordinator_addr.split(':').next().unwrap_or("");
+    let host_is_dns = host.parse::<std::net::IpAddr>().is_err();
+    let server_name = host.to_string();
     let addr = sub
         .coordinator_addr
         .to_socket_addrs()?
@@ -118,17 +123,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let kp = PqKeypair::from_seed([sub.worker_seed; 32]);
-    let (accepted, reason) = submit_worker_over_tcp(
-        addr,
-        &anchor,
-        neo_aggregator::admission::AdmissionPolicy::default().q31_scale,
-        &kp,
-        [sub.nonce_byte; 32],
-        sub.delta_values,
-        sub.wiregate_vec,
-        sub.measured_leak_sq,
-        sub.measured_wire_drift,
-    )?;
+    let q31_scale = neo_aggregator::admission::AdmissionPolicy::default().q31_scale;
+    let (accepted, reason) = if host_is_dns {
+        submit_worker_over_tls(
+            addr,
+            &server_name,
+            &anchor,
+            q31_scale,
+            &kp,
+            [sub.nonce_byte; 32],
+            sub.delta_values,
+            sub.wiregate_vec,
+            sub.measured_leak_sq,
+            sub.measured_wire_drift,
+        )?
+    } else {
+        submit_worker_over_tcp(
+            addr,
+            &anchor,
+            q31_scale,
+            &kp,
+            [sub.nonce_byte; 32],
+            sub.delta_values,
+            sub.wiregate_vec,
+            sub.measured_leak_sq,
+            sub.measured_wire_drift,
+        )?
+    };
     println!(
         "{}",
         serde_json::json!({

@@ -32,7 +32,13 @@
     "measured": "TCP connect succeeds; all PQ-protocol data streams die mid-handshake (client UnexpectedEof; consistent across 60s timeout bump and sequential/parallel patterns). Funnel ingress is TLS-terminating: raw TCP cannot pass.",
     "mac_tailscale": "absent - requires user GUI/auth action",
     "implication": "genuine WAN ingress to home-coordinated epochs requires either (a) tailscale auth key on additional machines, (b) TLS-wrapped mesh transport, or (c) public relay infrastructure",
-    "modal_worker": "benchmarks/b6_multihost_wan/modal_wan_worker.py builds and is ready; blocked solely on WAN ingress networking"
+    "modal_worker": "benchmarks/b6_multihost_wan/modal_wan_worker.py builds and is ready; blocked solely on WAN ingress networking",
+    "tls_transport": "IMPLEMENTED + mechanically verified: rustls client (ring, webpki-roots) in neo-mesh submit_worker_over_tls; worker auto-selects TLS when coordinator_addr host is a DNS name. Verification: TLS handshake + cert validation + encrypted write/read against github.com:443 succeeds end-to-end (failure correctly surfaces at mesh-protocol layer as FrameTooLarge). Still blocked on ingress: funnel 8443 ingress reads 0 bytes of TLS ClientHello (tailscale 1.104.7); mac tailscale is a dead symlink (/Applications/Tailscale.app absent); bore.pub relay fails silently.",
+    "unblock_paths": [
+      "user installs Tailscale.app on any second machine (tailnet direct, zero code)",
+      "user provides tailscale auth key -> userspace tailscaled in Modal image (genuine geographic WAN)",
+      "upgrade tailscale on rpi5 and retest funnel raw-TCP forwarding"
+    ]
   },
   "aggregation": {
     "admitted_count": 3,

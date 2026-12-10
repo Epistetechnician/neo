@@ -21,3 +21,4 @@
 | 2026-12-09 | b6 epoch 608: 4xH100 exact KG-4 WAN workers + governor eval (positive lift result) | Modal | ~$6.50 | cumulative ~$19.05 |
 | 2026-12-09 | b6 epoch 608 power-scaled governor eval n=1000 H100 ~45min | Modal | ~$3.00 | cumulative ~$22.05 |
 | 2026-12-09 | b6 epoch 608 continuous-scoring governor eval k=4 n=1000 H100 ~100min | Modal | ~\$7.00 | cumulative ~\$29.05 |
+| 2026-12-09 | b6 epoch 609 key-separation rehearsal: Modal coordinator + TLS | Modal | ~$0.10 | cumulative ~$29.15 |

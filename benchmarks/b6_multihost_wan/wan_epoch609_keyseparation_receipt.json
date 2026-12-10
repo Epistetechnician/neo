@@ -1,0 +1,18 @@
+{
+ "epoch_id": 609,
+ "date": "2026-12-10",
+ "milestone": "key-separation rehearsal of the multi-owner protocol \u2014 first epoch where a worker's keys were generated and training performed entirely on a device the coordinator host never touches",
+ "honest_scope": "rpi5 is same-owner hardware \u2014 this is NOT the genuine independent-operator L3 claim; it is the end-to-end protocol rehearsal proving the worker-in-a-box flow works across machines with on-device key generation",
+ "workers": {
+  "11": "Mac, admitted over public-internet TLS",
+  "12": "Mac, admitted over public-internet TLS",
+  "22": "rpi5 \u2014 seed generated on-device, torch training on-device (leak 1.29e-17), submitted from the device over public-internet TLS to the Modal datacenter coordinator. Keys never left the device."
+ },
+ "mesh": {
+  "admitted": 3,
+  "post_merge_leak": 2.2344348468195517e-35,
+  "candidate_weights_root": "8dd710fefa2efd961674b18c61618cc83c662dfb27977d965e3a3601645dc3a8"
+ },
+ "transport": "Modal forward tunnel + rustls TLS, workers auto-selected TLS by DNS name",
+ "next": "hand replication/worker_box/join_epoch.sh to a genuinely independent operator \u2014 the exact flow rehearsed here"
+}

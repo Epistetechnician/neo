@@ -62,6 +62,10 @@ pub struct EpochRunRequest {
     pub wire_bound_b: f64,
     pub submissions: Vec<WorkerSubmissionInput>,
     pub paired_holdout_diffs: Vec<f64>,
+    #[serde(default)]
+    pub paired_pre_scores: Option<Vec<f64>>,
+    #[serde(default)]
+    pub core_pre_scores: Option<Vec<f64>>,
     pub core_fallback_diffs: Vec<f64>,
     pub holdout_grad: Vec<f64>,
     pub mdl_description_bits: f64,
@@ -449,6 +453,8 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
             epoch_id: req.epoch_id,
             candidate_weights_root: agg_receipt.candidate_weights_root,
             paired_diffs: req.paired_holdout_diffs.clone(),
+            paired_pre_scores: req.paired_pre_scores.clone(),
+            core_pre_scores: req.core_pre_scores.clone(),
             core_fallback_diffs: req.core_fallback_diffs.clone(),
             mdl_description_bits: req.mdl_description_bits,
             matched_progress_replay_kl: req.matched_progress_replay_kl,
@@ -711,6 +717,8 @@ mod tests {
             wire_bound_b: 1e-2,
             submissions: subs,
             paired_holdout_diffs: vec![0.25; 250],
+            paired_pre_scores: None,
+            core_pre_scores: None,
             core_fallback_diffs: vec![0.20; 250],
             holdout_grad: vec![0.0, -1.0, -1.0, 0.5, 0.0, -0.8, 0.7, -0.9],
             mdl_description_bits: 12.0,

@@ -199,6 +199,10 @@ def govern(worker_results: list[dict], mesh_consensus_compact: list[float], spec
 
     result = {
         "paired_holdout_diffs": paired,
+        "pre_holdout_scores": pre_holdout,
+        "post_holdout_scores": post_holdout,
+        "pre_reserve_scores": pre_reserve,
+        "post_reserve_scores": post_reserve,
         "core_fallback_diffs": core,
         "n_holdout": len(holdout),
         "replay_kl": replay_kl,

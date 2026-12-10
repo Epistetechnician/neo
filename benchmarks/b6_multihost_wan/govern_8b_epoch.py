@@ -49,6 +49,8 @@ def main() -> None:
         "wire_bound_b": spec["wire_bound_b"],
         "submissions": subs,
         "paired_holdout_diffs": diffs,
+        "paired_pre_scores": gov.get("pre_holdout_scores"),
+        "core_pre_scores": gov.get("pre_reserve_scores"),
         "core_fallback_diffs": gov["core_fallback_diffs"],
         "holdout_grad": (-consensus).tolist(),
         "mdl_description_bits": 8.0,

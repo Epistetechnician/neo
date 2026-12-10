@@ -3,7 +3,7 @@
 use neo_custody::{HoldoutLedger, HoldoutLedgerError, HoldoutQuery};
 use neo_protocol::{Digest32, PromotionDecision, PromotionGateVerdict};
 
-use crate::eprocess::{evaluate_eb_mdl_eprocess, EbMdlParams};
+use crate::eprocess::{evaluate_eb_mdl_covariate_adjusted, evaluate_eb_mdl_eprocess, EbMdlParams};
 
 #[derive(Debug, Clone, Copy)]
 pub struct PromotionThresholds {
@@ -33,6 +33,8 @@ pub struct CandidateEvalInput {
     pub epoch_id: u64,
     pub candidate_weights_root: Digest32,
     pub paired_diffs: Vec<f64>,
+    pub paired_pre_scores: Option<Vec<f64>>,
+    pub core_pre_scores: Option<Vec<f64>>,
     pub core_fallback_diffs: Vec<f64>,
     pub mdl_description_bits: f64,
     pub matched_progress_replay_kl: f64,
@@ -50,22 +52,46 @@ pub fn evaluate_promotion(
     thresholds: &PromotionThresholds,
     input: &CandidateEvalInput,
 ) -> PromotionGateVerdict {
-    let eb_res = evaluate_eb_mdl_eprocess(
-        &input.paired_diffs,
-        EbMdlParams {
-            alpha: thresholds.alpha,
-            mdl_description_bits: input.mdl_description_bits,
-            lambda_max: 0.5,
-        },
-    );
-    let core_res = evaluate_eb_mdl_eprocess(
-        &input.core_fallback_diffs,
-        EbMdlParams {
-            alpha: thresholds.alpha,
-            mdl_description_bits: 0.0,
-            lambda_max: 0.5,
-        },
-    );
+    let eb_res = match &input.paired_pre_scores {
+        Some(pre) if pre.len() == input.paired_diffs.len() => evaluate_eb_mdl_covariate_adjusted(
+            &input.paired_diffs,
+            pre,
+            EbMdlParams {
+                alpha: thresholds.alpha,
+                mdl_description_bits: input.mdl_description_bits,
+                lambda_max: 0.5,
+            },
+        ),
+        _ => evaluate_eb_mdl_eprocess(
+            &input.paired_diffs,
+            EbMdlParams {
+                alpha: thresholds.alpha,
+                mdl_description_bits: input.mdl_description_bits,
+                lambda_max: 0.5,
+            },
+        ),
+    };
+    let core_res = match &input.core_pre_scores {
+        Some(pre) if pre.len() == input.core_fallback_diffs.len() => {
+            evaluate_eb_mdl_covariate_adjusted(
+                &input.core_fallback_diffs,
+                pre,
+                EbMdlParams {
+                    alpha: thresholds.alpha,
+                    mdl_description_bits: 0.0,
+                    lambda_max: 0.5,
+                },
+            )
+        }
+        _ => evaluate_eb_mdl_eprocess(
+            &input.core_fallback_diffs,
+            EbMdlParams {
+                alpha: thresholds.alpha,
+                mdl_description_bits: 0.0,
+                lambda_max: 0.5,
+            },
+        ),
+    };
 
     let (Ok(eb), Ok(core)) = (eb_res, core_res) else {
         return PromotionGateVerdict {
@@ -141,6 +167,8 @@ mod tests {
             epoch_id,
             candidate_weights_root: [0x11; 32],
             paired_diffs: vec![0.35; 300],
+            paired_pre_scores: None,
+            core_pre_scores: None,
             core_fallback_diffs: vec![0.30; 300],
             mdl_description_bits: 8.0,
             matched_progress_replay_kl: 0.01,

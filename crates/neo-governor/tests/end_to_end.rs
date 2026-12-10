@@ -184,6 +184,8 @@ fn full_epoch_pipeline_commit_admit_aggregate_promote_attribute() {
             epoch_id: 1,
             candidate_weights_root: receipt.candidate_weights_root,
             paired_diffs: vec![0.30; 300],
+            paired_pre_scores: None,
+            core_pre_scores: None,
             core_fallback_diffs: vec![0.25; 300],
             mdl_description_bits: 10.0,
             matched_progress_replay_kl: 0.008,

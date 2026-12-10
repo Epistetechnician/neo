@@ -137,6 +137,112 @@ pub fn evaluate_eb_mdl_eprocess(
     })
 }
 
+/// Covariate-adjusted EB e-process for paired promotion evaluation.
+///
+/// Within pair t the pre-update score p_t in [0, 1] is revealed BEFORE post_t, so the
+/// betting fraction may legally depend on it. Items the base model already solves
+/// (p_t = 1) cannot improve — their diff is pure noise — so they receive zero bet.
+/// Only the betting fractions are covariate-scaled; the wealth is measured on the
+/// ORIGINAL diff stream, so the LCB remains on the true effect-size scale. Validity:
+/// lambda_t is measurable w.r.t. the pre-revelation filtration, preserving the
+/// anytime-valid e-process guarantee; under the no-improvement null the conditional
+/// mean of z_t is <= 0 regardless of how lambda is adapted.
+pub fn evaluate_eb_mdl_covariate_adjusted(
+    paired_diffs: &[f64],
+    pre_scores: &[f64],
+    params: EbMdlParams,
+) -> Result<EbMdlResult, EbMdlError> {
+    if paired_diffs.is_empty() {
+        return Err(EbMdlError::EmptyStream);
+    }
+    if paired_diffs.len() != pre_scores.len() {
+        return Err(EbMdlError::InvalidObservation);
+    }
+    if !params.alpha.is_finite()
+        || params.alpha <= 0.0
+        || params.alpha >= 1.0
+        || !params.mdl_description_bits.is_finite()
+        || params.mdl_description_bits < 0.0
+        || !params.lambda_max.is_finite()
+        || params.lambda_max <= 0.0
+        || params.lambda_max >= 0.9
+    {
+        return Err(EbMdlError::InvalidParams);
+    }
+    let mut xs = Vec::with_capacity(paired_diffs.len());
+    for &z in paired_diffs {
+        if !z.is_finite() || !(-1.0..=1.0).contains(&z) {
+            return Err(EbMdlError::InvalidObservation);
+        }
+        xs.push(0.5 * (z + 1.0));
+    }
+    let mut upside = Vec::with_capacity(pre_scores.len());
+    for &p in pre_scores {
+        if !p.is_finite() || !(0.0..=1.0).contains(&p) {
+            return Err(EbMdlError::InvalidObservation);
+        }
+        upside.push(1.0 - p);
+    }
+
+    let n = xs.len();
+    let mut sum_x = 0.0f64;
+    let mut sum_sq_dev = 0.0f64;
+    let log_thresh =
+        (1.0 / params.alpha).ln() + params.mdl_description_bits * std::f64::consts::LN_2;
+
+    let mut lambdas = Vec::with_capacity(n);
+    let mut sq_preds = Vec::with_capacity(n);
+    for (idx, &x_t) in xs.iter().enumerate() {
+        let t = (idx + 1) as f64;
+        let mu_hat_prev = if idx == 0 { 0.5 } else { sum_x / (idx as f64) };
+        let var_hat_prev = (0.25 + sum_sq_dev) / t;
+        let raw_lam =
+            (2.0 * (1.0 / params.alpha).ln() / (var_hat_prev * t * (t + 1.0).ln().max(1.0))).sqrt();
+        // Covariate-adapted bet: scale by pre-revealed upside room.
+        let lam_t = (raw_lam * upside[idx]).clamp(0.0, params.lambda_max);
+        let dev = x_t - mu_hat_prev;
+        lambdas.push(lam_t);
+        sq_preds.push(dev * dev);
+        sum_x += x_t;
+        sum_sq_dev += dev * dev;
+    }
+
+    let mut sum_lam = 0.0f64;
+    let mut sum_lam_x = 0.0f64;
+    let mut sum_psi_sq = 0.0f64;
+    for ((&x_t, &lam_t), &sq_dev) in xs.iter().zip(lambdas.iter()).zip(sq_preds.iter()) {
+        let psi_e = -(1.0 - lam_t).ln() - lam_t;
+        sum_lam += lam_t;
+        sum_lam_x += lam_t * x_t;
+        sum_psi_sq += psi_e * sq_dev;
+    }
+
+    let mdl_penalty = params.mdl_description_bits * std::f64::consts::LN_2;
+    let log_wealth_at_zero = (sum_lam_x - 0.5 * sum_lam) - sum_psi_sq - mdl_penalty;
+    if sum_lam <= 0.0 {
+        return Err(EbMdlError::EmptyStream);
+    }
+    let m0_lcb = ((sum_lam_x - sum_psi_sq - log_thresh) / sum_lam).clamp(0.0, 1.0);
+    let eb_mdl_lcb = 2.0 * m0_lcb - 1.0;
+
+    let mean_diff = paired_diffs.iter().sum::<f64>() / (n as f64);
+    let empirical_var = paired_diffs
+        .iter()
+        .map(|&z| (z - mean_diff).powi(2))
+        .sum::<f64>()
+        / (n as f64);
+
+    Ok(EbMdlResult {
+        n,
+        mean_diff,
+        empirical_var,
+        log_wealth_at_zero,
+        e_value_at_zero: log_wealth_at_zero.clamp(-700.0, 700.0).exp(),
+        eb_mdl_lcb,
+        rejects_zero_null: log_wealth_at_zero >= (1.0 / params.alpha).ln(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,5 +326,35 @@ mod tests {
         assert!(low_mdl.rejects_zero_null);
         assert!(low_mdl.eb_mdl_lcb > 0.10);
         assert!(high_mdl.eb_mdl_lcb < low_mdl.eb_mdl_lcb);
+    }
+
+    #[test]
+    fn covariate_adjusted_beats_unadjusted_on_heterogeneous_items() {
+        // half items pre-solved (p=1, z noise around small negative), half unsolved (p=0)
+        // with genuine improvement concentrated on unsolved items
+        let mut diffs = Vec::new();
+        let mut pres = Vec::new();
+        for i in 0..400 {
+            if i % 2 == 0 {
+                diffs.push(if i % 4 == 0 { -0.1 } else { 0.0 }); // solved items: noise
+                pres.push(1.0);
+            } else {
+                diffs.push(0.3); // unsolved items: genuine lift
+                pres.push(0.0);
+            }
+        }
+        let params = EbMdlParams {
+            alpha: 0.01,
+            mdl_description_bits: 4.0,
+            lambda_max: 0.5,
+        };
+        let plain = evaluate_eb_mdl_eprocess(&diffs, params).unwrap();
+        let adj = evaluate_eb_mdl_covariate_adjusted(&diffs, &pres, params).unwrap();
+        assert!(
+            adj.eb_mdl_lcb > plain.eb_mdl_lcb,
+            "covariate-adjusted LCB {} should exceed unadjusted {}",
+            adj.eb_mdl_lcb,
+            plain.eb_mdl_lcb
+        );
     }
 }

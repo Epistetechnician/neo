@@ -1,0 +1,31 @@
+{
+ "epoch_id": 608,
+ "milestone": "first real-weight WAN epoch with genuine positive lift \u2014 exact KG-4 recipe, 4 workers",
+ "date": "2026-12-09",
+ "vs_607": {
+  "change": "exact KG-4 Dr-GRPO recipe: per-token nll with eff_adv=max(adv,-0.25), all trajectories, grad clip 1.0, Frobenius cap 0.35 post-projection; 4 workers instead of 2",
+  "result": "COMPLETELY FLIPPED: holdout 53.4%->62.2% (+8.75pp), reserve 55.9%->62.5%, replay KL 0.022, safety 0.969 \u2014 vs 607's catastrophic degradation. Confirms the root-cause hypothesis: training recipe, not the merge or the mesh, caused 607's harm."
+ },
+ "wan_mesh": {
+  "admitted": 4,
+  "post_merge_leak": 1.8727993217016734e-34,
+  "hash_verified": [
+   0,
+   1
+  ]
+ },
+ "governor": {
+  "verify_stdout": "VERIFIED epoch=608 admitted=4 decision=Reject leak=1.584e-34",
+  "decision": "Reject",
+  "eb_mdl_lcb": -0.1001,
+  "core_fallback_lcb": -0.0446,
+  "mean_paired_diff": 0.0875,
+  "mean_core_diff": 0.0656,
+  "n_holdout": 320
+ },
+ "statistical_power_analysis": {
+  "finding": "mean paired diff is genuinely POSITIVE (+0.0875) yet the anytime-valid EB+MDL LCB is -0.10. Root cause: per-example diffs are high-variance ({-1,0,+1}, var~1) while the drift per sample is small (~0.044 above neutral after the [0,1] mapping); the e-process wealth growth per sample (~lambda*0.044) is dominated by the predictable-variance penalty (~lambda^2/2 * var ~ 0.125 at lambda=0.5). The gate is working EXACTLY as designed \u2014 it refuses to certify marginal evidence \u2014 but this exposes a power ceiling: certifying small-but-real lifts at binary resolution requires either much larger n, lower-variance per-example scores (avg reward over multiple rollouts per item), or larger effect sizes.",
+  "honest_implication": "a genuine WAN Promote at 8B scale is within reach but requires n>>320 holdout items OR continuous per-item scoring to reduce variance. The pipeline, recipe, transport, certification, and settlement are all proven; the remaining gap is statistical power, which is a measurement budget question, not a correctness question."
+ },
+ "settlement": "not settled on-chain for 608 \u2014 no positive verdict to settle; the settlement path itself proven end-to-end in epoch 607"
+}

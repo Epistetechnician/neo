@@ -17,7 +17,7 @@ def main() -> None:
     spec = json.load(open(WS / "mesh_spec_8b.json"))
     gov = json.load(open(WS / "governor_8b_result.json"))
     coord = json.load(open(WS / "coordinator_result_8b.json"))
-    wrs = [json.load(open(WS / f"worker{i}_result.json")) for i in (0, 1)]
+    wrs = [json.load(open(WS / f"worker{i}_result.json")) for i in range(len(spec["worker_seeds"]))]
 
     # mesh-admitted compact submissions in EpochRunRequest shape
     subs = []
@@ -38,7 +38,7 @@ def main() -> None:
     wg_cos = 1.0
 
     request = {
-        "epoch_id": 607,
+        "epoch_id": spec["epoch_id"],
         "assumption_tier": "T1LatticePq",
         "d_out": 16,
         "d_in": 64,
@@ -68,7 +68,7 @@ def main() -> None:
     ver = subprocess.run(["target/debug/neo_verify", str(WS / "governor_bundle_8b.json")],
                          cwd=REPO, capture_output=True, text=True)
     out = {
-        "epoch_id": 607,
+        "epoch_id": spec["epoch_id"],
         "verify_stdout": ver.stdout.strip(),
         "verify_ok": ver.returncode == 0,
         "genuine_metrics": {

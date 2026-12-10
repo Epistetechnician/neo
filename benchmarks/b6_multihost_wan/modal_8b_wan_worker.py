@@ -13,7 +13,16 @@ import sys
 
 import modal
 
-REPO = pathlib.Path(__file__).resolve().parents[2]
+
+def _repo_root():
+    _p = pathlib.Path(__file__).resolve()
+    for _c in [_p.parent] + list(_p.parents):
+        if (_c / "benchmarks" / "b5_kg4_rlvr").is_dir():
+            return _c
+    return list(_p.parents)[-1] if list(_p.parents) else _p
+
+
+REPO = _repo_root()
 
 app = modal.App("neo-8b-wan-worker")
 
@@ -142,29 +151,29 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
                     trajs.append((item["prompt"], " " + item["gold_solution"], 0.5))
             if not trajs:
                 continue
+            # Exact KG-4 Dr-GRPO policy-gradient step: per-token nll weighted by
+            # advantage with negative clamp, all trajectories, grad clip 1.0
             opt.zero_grad()
-            loss = torch.zeros((), device=device)
-            for pr, txt, adv in trajs[:8]:
-                full = pr + txt
-                e = tokenizer(full, return_tensors="pt", truncation=True,
-                              max_length=448).to(device)
-                out2 = model(**e, labels=e["input_ids"])
-                loss = loss - adv * out2.loss / len(trajs[:8])
-            loss.backward()
-            with torch.no_grad():
-                for li in range(n_layers):
-                    for g, p in ((lora_a[li].grad, lora_a[li]), (lora_b[li].grad, lora_b[li])):
-                        if g is not None:
-                            pass
+            denom = max(len(trajs), 1)
+            for pr, txt, adv in trajs:
+                p_ids = tokenizer(pr, return_tensors="pt", truncation=True,
+                                  max_length=256)["input_ids"].to(device)
+                full_ids = tokenizer(pr + txt, return_tensors="pt", truncation=True,
+                                     max_length=448)["input_ids"].to(device)
+                if full_ids.shape[1] <= p_ids.shape[1] + 1:
+                    continue
+                labels = full_ids.clone()
+                labels[:, : p_ids.shape[1]] = -100
+                logits = model(input_ids=full_ids).logits
+                shift_logits = logits[:, :-1, :].contiguous()
+                shift_labels = labels[:, 1:].contiguous()
+                nll = torch.nn.functional.cross_entropy(
+                    shift_logits.view(-1, shift_logits.size(-1)),
+                    shift_labels.view(-1), ignore_index=-100)
+                eff_adv = max(adv, -0.25)
+                (eff_adv * nll / denom).backward()
+            torch.nn.utils.clip_grad_norm_(lora_a + lora_b, 1.0)
             opt.step()
-            # exact right-nullspace projection of the merged factor direction:
-            with torch.no_grad():
-                for li in range(n_layers):
-                    dw = (lora_b[li] @ lora_a[li])
-                    q = q_base[li]
-                    proj = dw - (dw @ q) @ q.T
-                    scale = proj.norm() / (dw.norm() + 1e-12)
-                    lora_b[li].mul_(scale.clamp(max=1.0))
     finally:
         for h in handles:
             h.remove()
@@ -176,6 +185,9 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
             dw = (lora_b[li] @ lora_a[li]).float()
             q = q_base[li]
             dw = dw - (dw @ q) @ q.T
+            _nrm = float(torch.linalg.norm(dw).item())
+            if _nrm > 0.35:
+                dw = dw * (0.35 / _nrm)
             deltas.append(dw.to(torch.bfloat16).cpu())
     payload = b"".join(d.float().numpy().tobytes() for d in deltas)
     factors_sha256 = hashlib.sha256(payload).hexdigest()
@@ -248,7 +260,7 @@ def main(worker_idx: int = 0) -> None:
     )
     spec = j.load(open(ws / "mesh_spec_8b.json"))
     tunnel = open(ws / "tunnel_host.txt").read().strip()
-    seeds = [(11, 0), (12, 160)]
+    seeds = [(11, 0), (12, 160), (13, 320), (14, 480)]
     seed, off = seeds[worker_idx]
     r = train_and_submit.remote(spec, worker_idx, seed, off, tunnel)
     (ws / f"worker{worker_idx}_result.json").write_text(j.dumps(r))

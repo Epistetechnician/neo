@@ -7,7 +7,16 @@ import pathlib
 
 import modal
 
-REPO = pathlib.Path(__file__).resolve().parents[2]
+
+def _repo_root():
+    _p = pathlib.Path(__file__).resolve()
+    for _c in [_p.parent] + list(_p.parents):
+        if (_c / "benchmarks" / "b5_kg4_rlvr").is_dir():
+            return _c
+    return list(_p.parents)[-1] if list(_p.parents) else _p
+
+
+REPO = _repo_root()
 
 app = modal.App("neo-8b-wan-resubmit")
 davol = modal.Volume.from_name("neo-wan-delta-av", create_if_missing=True)

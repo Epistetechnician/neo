@@ -1,0 +1,7 @@
+{
+  "worker_idx": 3,
+  "stdout": "{\"accepted\":false,\"reason\":\"rejected at pre-admission gate: ErrAuthOrGrant\",\"worker_seed\":14}\n",
+  "stderr": "",
+  "rc": 0,
+  "leak": 1.5050554859468192e-32
+}

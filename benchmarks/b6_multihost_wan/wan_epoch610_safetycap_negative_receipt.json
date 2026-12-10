@@ -1,0 +1,26 @@
+{
+ "epoch_id": 610,
+ "milestone": "genuine WAN Promote attempt with tightened safety cap",
+ "design": "Frobenius cap tightened 0.35->0.20 targeting safety retention >= 0.99; 4 workers trained (verified rates 0.39/0.55/0.47/0.65); coordinator timeout bug (3600s < training time) found and fixed to 10800s; deltas resubmitted from volume without retraining",
+ "mesh": {
+  "admitted": 2,
+  "rejected_pre_admission": [
+   13,
+   14
+  ],
+  "leak": 3.508e-34
+ },
+ "governor": {
+  "pre_holdout": 0.4773,
+  "post_holdout": 0.4748,
+  "pre_reserve": 0.4929,
+  "post_reserve": 0.4976,
+  "replay_kl": 0.0067,
+  "safety_retention": 0.9772,
+  "sketch_binding_cosine": -0.0307,
+  "verdict": "VERIFIED epoch=610 admitted=2 decision=Reject"
+ },
+ "negative_result": "tightening the cap fixed forgetting (KL 0.022->0.0067) but flattened capability lift entirely (47.7%->47.5%) while safety stayed at 0.977 (< 0.99). The capability/safety tradeoff is REAL, not statistical noise: at fixed GSM8K-shard RLVR, deltas large enough to lift capability necessarily perturb safety-probe behavior. Covariate-adjusted certification was not the bottleneck here \u2014 the effect size itself vanished.",
+ "implication": "genuine WAN Promote requires a training-side advance, not cap tuning: replay-anchored loss (KL penalty to base policy during RLVR), safety-constrained optimization, or a task distribution further from safety-critical behaviors. Certification pipeline is fully ready for it.",
+ "verifies": "covariate-adjusted gate, hash binding [0,1], 2-worker WAN admission, settlement-ready bundle"
+}

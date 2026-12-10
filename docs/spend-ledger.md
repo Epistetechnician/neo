@@ -23,3 +23,4 @@
 | 2026-12-09 | b6 epoch 608 continuous-scoring governor eval k=4 n=1000 H100 ~100min | Modal | ~\$7.00 | cumulative ~\$29.05 |
 | 2026-12-09 | b6 epoch 609 key-separation rehearsal: Modal coordinator + TLS | Modal | ~$0.10 | cumulative ~$29.15 |
 | 2026-12-09 | b6 covariate-cert evals x2 (per-item capture + reserve) H100 ~200min | Modal | ~\$14.00 | cumulative ~\$43.15 |
+| 2026-12-09 | b6 epoch 610: 4x H100 RLVR training + governor eval k4 n1000 | Modal | ~\$16.00 | cumulative ~\$59.15 |

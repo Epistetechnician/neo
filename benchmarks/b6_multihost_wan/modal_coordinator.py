@@ -22,7 +22,7 @@ coordinator_image = (
 )
 
 
-@app.function(image=coordinator_image, timeout=3600, cpu=2.0)
+@app.function(image=coordinator_image, timeout=10800, cpu=2.0)
 def serve(spec: dict, expected_peers: int) -> dict:
     import subprocess
     import time

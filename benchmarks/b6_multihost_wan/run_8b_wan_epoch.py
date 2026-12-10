@@ -52,7 +52,7 @@ def main() -> None:
         # point submissions at tunnel
         print("[driver] launching 2 genuine H100 RLVR workers in parallel...", flush=True)
         procs = []
-        for widx, (seed, off) in enumerate([(11, 0), (12, 160)]):
+        for widx in range(4):
             p = subprocess.Popen(
                 ["modal", "run", "benchmarks/b6_multihost_wan/modal_8b_wan_worker.py",
                  "--worker-idx", str(widx)],

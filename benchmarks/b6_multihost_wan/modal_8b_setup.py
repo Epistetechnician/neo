@@ -102,7 +102,7 @@ def setup() -> str:
     q_orth = q_orth[:, :8]
 
     spec = {
-        "epoch_id": 607,
+        "epoch_id": 610,
         "assumption_tier": "T1LatticePq",
         "d_out": 16,
         "d_in": 64,

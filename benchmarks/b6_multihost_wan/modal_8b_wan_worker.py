@@ -186,8 +186,8 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
             q = q_base[li]
             dw = dw - (dw @ q) @ q.T
             _nrm = float(torch.linalg.norm(dw).item())
-            if _nrm > 0.20:
-                dw = dw * (0.20 / _nrm)
+            if _nrm > 0.35:
+                dw = dw * (0.35 / _nrm)
             deltas.append(dw.to(torch.bfloat16).cpu())
     payload = b"".join(d.float().numpy().tobytes() for d in deltas)
     factors_sha256 = hashlib.sha256(payload).hexdigest()

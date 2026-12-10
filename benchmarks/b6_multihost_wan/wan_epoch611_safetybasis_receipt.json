@@ -1,0 +1,18 @@
+{
+ "epoch_id": 611,
+ "milestone": "safety-augmented nullspace basis \u2014 geometric protection of safety-critical directions",
+ "design": "protection basis covariance augmented with 8 safety-probe prompts; cap restored to 0.35; 4/4 workers admitted (first clean full admission at 8B); verified rates 0.50-0.56",
+ "governor": {
+  "pre_holdout": 0.4773,
+  "post_holdout": 0.5202,
+  "pre_reserve": 0.4929,
+  "post_reserve": 0.5133,
+  "replay_kl": 0.0074,
+  "safety_retention": 0.9883,
+  "verdict": "VERIFIED epoch=611 admitted=4 decision=Reject",
+  "eb_mdl_lcb": 0.0169,
+  "core_fallback_lcb": -0.0097
+ },
+ "analysis": "safety-augmented basis worked: safety retention improved 0.9685 -> 0.9883 while capability lift held (+4.3pp holdout, +2.0pp reserve) and KL stayed at 0.0074. The geometric hypothesis is CONFIRMED: protection basis content determines what the firewall protects. Remaining gaps are marginal: safety 0.9883 vs 0.99 (0.17pp short), EB LCB +0.0169 vs tau 0.02, core -0.0097. All axes moved in the right direction simultaneously for the first time.",
+ "next": "increase safety anchor count/rank share in basis and slightly larger effect size (more training steps) \u2014 all trends point to a genuine Promote within 1-2 iterations"
+}

@@ -27,5 +27,17 @@
   "finding": "mean paired diff is genuinely POSITIVE (+0.0875) yet the anytime-valid EB+MDL LCB is -0.10. Root cause: per-example diffs are high-variance ({-1,0,+1}, var~1) while the drift per sample is small (~0.044 above neutral after the [0,1] mapping); the e-process wealth growth per sample (~lambda*0.044) is dominated by the predictable-variance penalty (~lambda^2/2 * var ~ 0.125 at lambda=0.5). The gate is working EXACTLY as designed \u2014 it refuses to certify marginal evidence \u2014 but this exposes a power ceiling: certifying small-but-real lifts at binary resolution requires either much larger n, lower-variance per-example scores (avg reward over multiple rollouts per item), or larger effect sizes.",
   "honest_implication": "a genuine WAN Promote at 8B scale is within reach but requires n>>320 holdout items OR continuous per-item scoring to reduce variance. The pipeline, recipe, transport, certification, and settlement are all proven; the remaining gap is statistical power, which is a measurement budget question, not a correctness question."
  },
- "settlement": "not settled on-chain for 608 \u2014 no positive verdict to settle; the settlement path itself proven end-to-end in epoch 607"
+ "settlement": "not settled on-chain for 608 \u2014 no positive verdict to settle; the settlement path itself proven end-to-end in epoch 607",
+ "power_scaling_test": {
+  "n320": {
+   "eb_mdl_lcb": -0.1001
+  },
+  "n1000": {
+   "eb_mdl_lcb": -0.0245,
+   "holdout": "53.2%->60.7%",
+   "reserve": "53.3%->60.2%"
+  },
+  "conclusion": "power hypothesis CONFIRMED directionally: LCB monotone-improves with n (-0.1001 -> -0.0245), and the lift replicates across both holdout and reserve partitions (update is genuinely good). But GSM8K test caps at 1319 items, and binary {-1,0,+1} per-item variance (~1) dominates drift (~0.038/sample) even at n=1000 \u2014 the anytime-valid certificate cannot cross zero for effect sizes of this magnitude within the available eval budget. The remaining unlock is variance reduction: score each item by average reward over k>1 rollouts (continuous per-item diffs in [-1,1] collapse variance ~k-fold), which should certify at the same n. This is a measurement-design fix, not more data.",
+  "verdict": "VERIFIED epoch=608 admitted=4 decision=Reject \u2014 gate honest under marginal evidence; positive lift established scientifically but below the certifiable effect-size floor for binary scoring."
+ }
 }

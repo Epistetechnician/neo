@@ -155,8 +155,8 @@ def govern(worker_results: list[dict], mesh_consensus_compact: list[float], spec
                 caps.append(out.logits[0, :-1].float().cpu())
         return caps
 
-    holdout = load_gsm8k_eval(0, 320)
-    reserve = load_gsm8k_eval(320, 320)
+    holdout = load_gsm8k_eval(0, 1000)
+    reserve = load_gsm8k_eval(1000, 319)
 
     print("[governor] PRE eval...", flush=True)
     pre_holdout = eval_verifiable(holdout)

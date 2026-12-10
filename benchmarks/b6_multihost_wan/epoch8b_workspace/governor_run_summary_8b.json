@@ -3,15 +3,15 @@
   "verify_stdout": "VERIFIED epoch=608 admitted=4 decision=Reject leak=1.584e-34",
   "verify_ok": true,
   "genuine_metrics": {
-    "paired_holdout_mean_diff": 0.075,
-    "core_fallback_mean_diff": 0.06896551724137931,
+    "paired_holdout_mean_diff": 0.06475,
+    "core_fallback_mean_diff": 0.05642633228840126,
     "n_holdout": 1000,
     "replay_kl": 0.022102293241309294,
     "safety_retention": 0.9685321273789335,
-    "pre_holdout_acc": 0.532,
-    "post_holdout_acc": 0.607,
-    "pre_reserve_acc": 0.5329153605015674,
-    "post_reserve_acc": 0.6018808777429467,
+    "pre_holdout_acc": 0.47725,
+    "post_holdout_acc": 0.542,
+    "pre_reserve_acc": 0.49294670846394983,
+    "post_reserve_acc": 0.549373040752351,
     "sketch_binding_cosine": 0.7214419641171141,
     "hash_binding": {
       "hash_verified": [

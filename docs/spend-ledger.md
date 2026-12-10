@@ -20,3 +20,4 @@
 | 2026-12-09 | b6_multihost_wan epoch 607 real-weight WAN: 2xH100 RLVR training runs (~40min total incl. failed v4) + governor eval H100 ~15min + coordinator/resubmit CPU | Modal | ~$9.50 | cumulative ~$12.55 |
 | 2026-12-09 | b6 epoch 608: 4xH100 exact KG-4 WAN workers + governor eval (positive lift result) | Modal | ~$6.50 | cumulative ~$19.05 |
 | 2026-12-09 | b6 epoch 608 power-scaled governor eval n=1000 H100 ~45min | Modal | ~$3.00 | cumulative ~$22.05 |
+| 2026-12-09 | b6 epoch 608 continuous-scoring governor eval k=4 n=1000 H100 ~100min | Modal | ~\$7.00 | cumulative ~\$29.05 |

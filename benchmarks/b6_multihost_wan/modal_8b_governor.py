@@ -112,7 +112,10 @@ def govern(worker_results: list[dict], mesh_consensus_compact: list[float], spec
     )
 
     # 4. Genuine evaluation helpers
-    def eval_verifiable(items, batch_size=32, max_new=192):
+    def eval_verifiable(items, batch_size=32, max_new=192, k_samples=4):
+        # Continuous per-item scoring: mean verifiable reward over k sampled rollouts
+        # collapses per-item variance ~k-fold vs binary single-pass scoring — this is
+        # the statistical-power fix identified in the epoch-608 receipt.
         rewards = []
         for bs in range(0, len(items), batch_size):
             batch = items[bs : bs + batch_size]
@@ -120,13 +123,19 @@ def govern(worker_results: list[dict], mesh_consensus_compact: list[float], spec
                       truncation=True, max_length=256).to(device)
             plen = enc["input_ids"].shape[1]
             with torch.no_grad():
-                out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
+                out = model.generate(**enc, max_new_tokens=max_new, do_sample=True,
+                                     temperature=0.8, top_p=0.95,
+                                     num_return_sequences=k_samples,
                                      pad_token_id=tok.pad_token_id,
                                      eos_token_id=tok.eos_token_id)
             texts = tok.batch_decode(out[:, plen:], skip_special_tokens=True)
-            for item, txt in zip(batch, texts):
-                pred = extract_verifiable_answer(txt)
-                rewards.append(1.0 if (pred is not None and pred == item["gold"]) else 0.0)
+            for bi, item in enumerate(batch):
+                grp = texts[bi * k_samples:(bi + 1) * k_samples]
+                rs = []
+                for txt in grp:
+                    pred = extract_verifiable_answer(txt)
+                    rs.append(1.0 if (pred is not None and pred == item["gold"]) else 0.0)
+                rewards.append(sum(rs) / len(rs))
         return rewards
 
     anchor_items = load_gsm8k_problems()[900:948]

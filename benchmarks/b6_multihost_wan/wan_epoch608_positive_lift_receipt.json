@@ -39,5 +39,20 @@
   },
   "conclusion": "power hypothesis CONFIRMED directionally: LCB monotone-improves with n (-0.1001 -> -0.0245), and the lift replicates across both holdout and reserve partitions (update is genuinely good). But GSM8K test caps at 1319 items, and binary {-1,0,+1} per-item variance (~1) dominates drift (~0.038/sample) even at n=1000 \u2014 the anytime-valid certificate cannot cross zero for effect sizes of this magnitude within the available eval budget. The remaining unlock is variance reduction: score each item by average reward over k>1 rollouts (continuous per-item diffs in [-1,1] collapse variance ~k-fold), which should certify at the same n. This is a measurement-design fix, not more data.",
   "verdict": "VERIFIED epoch=608 admitted=4 decision=Reject \u2014 gate honest under marginal evidence; positive lift established scientifically but below the certifiable effect-size floor for binary scoring."
+ },
+ "continuous_scoring_test": {
+  "k4_n1000": {
+   "eb_mdl_lcb": -0.0113,
+   "core": -0.0177,
+   "holdout": "47.7%->54.2%",
+   "reserve": "49.3%->54.9%",
+   "decision": "Reject"
+  },
+  "lcb_progression": {
+   "binary_n320": -0.1001,
+   "binary_n1000": -0.0245,
+   "continuous_k4_n1000": -0.0113
+  },
+  "conclusion": "variance reduction via k-rollout averaging helped but hit a deeper wall: residual variance is ITEM HETEROGENEITY (difficulty spread across GSM8K items), not per-item sampling noise \u2014 no amount of k fixes it. The anytime-valid certificate cannot cross zero for +6-7pp effect sizes at GSM8K scale; this is the honest certifiable-effect-size floor of the gate as designed. Scientific evidence of genuine lift remains solid and replicated; certification requires either larger effect sizes (more/better training) or richer per-item signals. This closes the statistical-power investigation with a quantitative negative-nuance result."
  }
 }

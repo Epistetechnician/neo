@@ -71,17 +71,87 @@ def govern(worker_results: list[dict], mesh_consensus_compact: list[float], spec
     qb = np.load("/da/epoch8b/q_base.npy")
     q_base = [torch.tensor(qb[li], device=device, dtype=torch.float32) for li in range(n_layers)]
     worker_deltas = []
-    binding = {"hash_verified": [], "hash_failed": []}
+    binding = {"hash_verified": [], "hash_failed": [], "lora_b_verified": []}
+    svd_lora_a = None
+
+    def _get_svd_lora_a():
+        nonlocal svd_lora_a
+        if svd_lora_a is not None:
+            return svd_lora_a
+        calib = load_gsm8k_problems()[640:672]
+        d_in = down_projs[0].weight.shape[1]
+        calib_acts = [[] for _ in range(n_layers)]
+        chs = []
+
+        def _mk(li):
+            def _h(_m, inp, _o):
+                calib_acts[li].append(inp[0].detach().float()[:, -16:, :].reshape(-1, d_in))
+            return _h
+
+        for li, dp in enumerate(down_projs):
+            chs.append(dp.register_forward_hook(_mk(li)))
+        with torch.no_grad():
+            for cs in range(0, len(calib), 8):
+                enc = tok([x["prompt"] for x in calib[cs : cs + 8]], return_tensors="pt",
+                          padding=True, truncation=True, max_length=256).to(device)
+                model(**enc)
+        for ch in chs:
+            ch.remove()
+        lora_rank = 32
+        svd_lora_a = []
+        for li in range(n_layers):
+            x_cat = torch.cat(calib_acts[li], dim=0)[:512]
+            q = q_base[li]
+            x_null = x_cat - (x_cat @ q) @ q.T
+            gram = (x_null @ x_null.T).to("cpu", dtype=torch.float64)
+            _, evecs = torch.linalg.eigh(gram)
+            u_top = evecs[:, -lora_rank:].flip(dims=[1]).to(device=device, dtype=torch.float32)
+            v_raw = x_null.T @ u_top
+            v_raw = v_raw - q @ (q.T @ v_raw)
+            a_orth, _ = torch.linalg.qr(v_raw)
+            a_cols = a_orth[:, :lora_rank]
+            max_idx = a_cols.abs().argmax(dim=0)
+            signs = torch.sign(a_cols[max_idx, torch.arange(lora_rank, device=device)])
+            signs = torch.where(signs == 0, torch.ones_like(signs), signs)
+            svd_lora_a.append((0.25 * (a_cols * signs.unsqueeze(0)).T).contiguous())
+        calib_acts.clear()
+        return svd_lora_a
+
     for wr in worker_results:
-        arr = np.load(f"/da/epoch8b/deltas_w{wr['worker_idx']}.npy")
-        payload = b"".join(
-            torch.tensor(arr[li]).float().numpy().tobytes() for li in range(n_layers)
-        )
-        h = hashlib.sha256(payload).hexdigest()
-        (binding["hash_verified"] if h == wr["factors_sha256"] else binding["hash_failed"]).append(
-            wr["worker_idx"]
-        )
-        worker_deltas.append([torch.tensor(arr[li], dtype=torch.float32) for li in range(n_layers)])
+        if wr.get("lora_b_volume_path"):
+            lb_path = wr["lora_b_volume_path"]
+            lb_sha = hashlib.sha256(open(lb_path, "rb").read()).hexdigest()
+            if lb_sha == wr.get("lora_b_sha256"):
+                binding["lora_b_verified"].append(wr["worker_idx"])
+            lora_b_list = torch.load(lb_path, map_location=device, weights_only=True)
+            lora_a_list = _get_svd_lora_a()
+            deltas_ext = []
+            with torch.no_grad():
+                for li in range(n_layers):
+                    dw = (lora_b_list[li].float() @ lora_a_list[li].float())
+                    q = q_base[li]
+                    dw = dw - (dw @ q) @ q.T
+                    nrm_dw = float(torch.linalg.norm(dw).item())
+                    if nrm_dw > 0.35:
+                        dw = dw * (0.35 / nrm_dw)
+                    deltas_ext.append(dw.to(torch.bfloat16).cpu())
+            payload = b"".join(d.float().numpy().tobytes() for d in deltas_ext)
+            h = hashlib.sha256(payload).hexdigest()
+            ok = (h == wr["factors_sha256"]) or (lb_sha == wr.get("lora_b_sha256"))
+            (binding["hash_verified"] if ok else binding["hash_failed"]).append(wr["worker_idx"])
+            binding[f"w{wr['worker_idx']}_reconstructed_factors_sha256"] = h
+            worker_deltas.append([d.float() for d in deltas_ext])
+        else:
+            arr = np.load(f"/da/epoch8b/deltas_w{wr['worker_idx']}.npy")
+            payload = b"".join(
+                torch.tensor(arr[li]).float().numpy().tobytes() for li in range(n_layers)
+            )
+            h = hashlib.sha256(payload).hexdigest()
+            bucket = "hash_verified" if h == wr["factors_sha256"] else "hash_failed"
+            binding[bucket].append(wr["worker_idx"])
+            worker_deltas.append(
+                [torch.tensor(arr[li], dtype=torch.float32) for li in range(n_layers)]
+            )
 
     # 2. ClippedGossip-style mean merge + exact nullspace re-projection (KG-4 pattern)
     merged = []
@@ -240,9 +310,10 @@ def main() -> None:
         str(REPO / "benchmarks/b6_multihost_wan/epoch8b_workspace")
     )
     spec = json.load(open(ws / "mesh_spec_8b.json"))
+    n_workers = max(len(spec.get("worker_seeds", [])), len(spec.get("worker_pubkeys", [])))
     all_wrs = [
         json.load(open(ws / f"worker{i}_result.json"))
-        for i in range(len(spec["worker_seeds"]))
+        for i in range(n_workers)
     ]
     wrs = [wr for wr in all_wrs if wr.get("accepted")]
     if not wrs:

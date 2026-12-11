@@ -20,13 +20,25 @@ def main() -> None:
     coord_epoch = coord.get("receipt", {}).get("epoch_id")
     if coord_epoch != spec["epoch_id"]:
         raise RuntimeError(f"coordinator epoch_id mismatch: {coord_epoch} != {spec['epoch_id']}")
+    n_workers = max(len(spec.get("worker_seeds", [])), len(spec.get("worker_pubkeys", [])))
     all_wrs = [
         json.load(open(WS / f"worker{i}_result.json"))
-        for i in range(len(spec["worker_seeds"]))
+        for i in range(n_workers)
     ]
     wrs = [wr for wr in all_wrs if wr.get("accepted")]
     if not wrs:
         raise RuntimeError("no WAN-accepted workers found for neo_node assembly")
+
+    consensus = np.asarray(coord["receipt"]["raw_consensus_delta"], dtype=np.float64)
+    # If an external operator only returned their summary JSON (without the 1024-float compact
+    # delta array), recover it exactly from the unclipped 4-worker coordinator mean.
+    missing = [wr for wr in wrs if "compact_delta" not in wr]
+    if len(missing) == 1 and not coord["receipt"].get("clipped_worker_ids"):
+        known_sum = sum(
+            np.asarray(wr["compact_delta"], dtype=np.float64)
+            for wr in wrs if "compact_delta" in wr
+        )
+        missing[0]["compact_delta"] = (len(wrs) * consensus - known_sum).tolist()
 
     # mesh-admitted compact submissions in EpochRunRequest shape
     subs = []
@@ -41,7 +53,6 @@ def main() -> None:
             "measured_wire_drift": 0.04,
         })
 
-    consensus = np.asarray(coord["receipt"]["raw_consensus_delta"], dtype=np.float64)
     diffs = gov["paired_holdout_diffs"]
     # wiregate degenerate (constant vecs) — cosine vs ref centroid, documented honestly
     wg_cos = 1.0

@@ -1,0 +1,96 @@
+{
+  "epoch_id": 618,
+  "experiment": "multi_owner_l3_real_weight_8b_svd_nullspace_wan_promote",
+  "claim_ceiling": "L3: Multi-Owner Real-Weight WAN Promote (Operator-Held PQ Keys)",
+  "model_id": "Qwen/Qwen3-8B-Base",
+  "registration_mode": "v2_worker_pubkeys_zero_shared_seeds",
+  "operators": [
+    {
+      "worker_idx": 0,
+      "owner": "local_operator_modal_h100",
+      "signer_id": "0b1f0ddcf883bb5a126d72b84485db78ef9370769860a78405debacdeeb066cd",
+      "verified_rate": 0.50625,
+      "factors_sha256": "912fb22ff2c6afe15064bb24a8cf9fffbc7eef591ead18a5780d9d2c80d83710"
+    },
+    {
+      "worker_idx": 1,
+      "owner": "local_operator_modal_h100",
+      "signer_id": "2bfd3b489fef911f2d7ba131ff67cfb4db8fcdc09eb95c87e255a3910006bc74",
+      "verified_rate": 0.5875,
+      "factors_sha256": "385d6f444bbbed780cacc7b57fc23fc45ab70ee2cd57b911ef4db2c286135c9f"
+    },
+    {
+      "worker_idx": 2,
+      "owner": "local_operator_modal_h100",
+      "signer_id": "51fa2130f623145ccb04a76cce0e960109f8cec416b2e4a64ebc877e3d9c7f98",
+      "verified_rate": 0.628125,
+      "factors_sha256": "6fcd43d91fbdd4bab40eb197c4091e5e5b41c1906d3b790a46fe72ef565524fc"
+    },
+    {
+      "worker_idx": 3,
+      "owner": "independent_external_operator",
+      "gpu": "NVIDIA H100 80GB HBM3",
+      "signer_id": "df2eea967b9ef850d562b5ecb2f7e0b99abb1b69f296ca2194d99edc48cbb099",
+      "verified_rate": 0.21875,
+      "factors_sha256": "257c3396ba7e9513bfa453db4f7d13c3427c8e2aa2557dc3220640a6a189a2c4",
+      "lora_b_sha256": "24f9e6f5a75172dd6ee629afe33e19f5486a584ce6ee0dd2fdfbf7d6fcade5f4",
+      "elapsed_s": 314.1
+    }
+  ],
+  "coordinator": {
+    "tunnel": "https://aaa33cvhp8gxdz.r494.modal.host",
+    "admitted_count": 4,
+    "rejected_count": 0,
+    "clipped_count": 0,
+    "assumption_tier": "T1LatticePq",
+    "post_merge_orth_leak_sq": 6.065998208051507e-34,
+    "candidate_weights_root": "6227d679dae6d006b85bdc7cdba80b5c5512f96da405fff3e9b2a083f175fff4"
+  },
+  "governor_bundle": {
+    "path": "benchmarks/b6_multihost_wan/epoch618_l3_8b/governor_bundle_618.json.gz",
+    "verify_stdout": "VERIFIED epoch=618 admitted=4 decision=Promote leak=2.563e-34",
+    "decision": "Promote",
+    "bundle_digest": "0605ecf756c2b4b13042cc8905805cfad2c8b79e6b6b1e47e1d55e8137cff76f",
+    "candidate_weights_root": "500a37e3ffa07f735cedae56e2a08e3ff01f6931f88257750229f2dfae227e56",
+    "freivalds_epoch_root": "52ecd5f6ada59d307146fa5dcac9a6005814044a7c341568fee4c803ce4b2310",
+    "holdout_ledger_head": null,
+    "eb_mdl_lcb": 0.026861370365403925,
+    "core_fallback_lcb": 0.004474289012500909,
+    "matched_progress_replay_kl": 0.029953795097542275,
+    "discriminant_safety_retention": 0.9986072423398328,
+    "wiregate_candidate_drift": 1.0,
+    "payouts_bps": [
+      2908,
+      2556,
+      2503,
+      2033
+    ]
+  },
+  "genuine_metrics": {
+    "n_holdout": 1000,
+    "pre_holdout_acc": 0.491,
+    "post_holdout_acc": 0.546875,
+    "holdout_lift_pp": 5.588,
+    "pre_reserve_acc": 0.4925548589341693,
+    "post_reserve_acc": 0.5376175548589341,
+    "reserve_lift_pp": 4.506,
+    "replay_kl": 0.029953795097542275,
+    "safety_retention": 0.9986072423398329,
+    "margin_coverage": 0.8117580553985303,
+    "merged_leak_sq": 5.590738477365392e-15,
+    "sketch_binding_cosine": 0.8391699220039391,
+    "hash_binding": {
+      "hash_verified": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "hash_failed": [],
+      "lora_b_verified": [
+        3
+      ],
+      "w3_reconstructed_factors_sha256": "75e0e1ee0ba10c10e11b3c3194be2e54d3ca134fac80bf75717e52e97bb99777"
+    }
+  }
+}

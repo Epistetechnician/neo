@@ -120,7 +120,8 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
     try:
         for b_start in range(0, len(shard) * 2, 8):
             batch = shard[b_start % len(shard) : (b_start % len(shard)) + 8]
-            if len(batch) < 8: continue
+            if len(batch) < 8:
+                continue
             prompts = [x["prompt"] for x in batch]
             enc = tokenizer(prompts, return_tensors="pt", padding=True,
                             truncation=True, max_length=256).to(device)

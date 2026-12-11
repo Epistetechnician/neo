@@ -13,16 +13,29 @@ import sys
 import urllib.request
 
 RPCS = ["https://sepolia.base.org", "https://base-sepolia-rpc.publicnode.com"]
-ESCROW_V2 = "0x15E0703F91866fb9d16A0776197D58a5470D0EdE"
+ESCROW_CONTRACTS = {
+    "NeoCommonsEscrowV2 (Epoch 501 / Verde bisection)": (
+        "0x15E0703F91866fb9d16A0776197D58a5470D0EdE"
+    ),
+    "NeoCommonsEscrowV2 (Epoch 616 real-weight 8B WAN Promote)": (
+        "0x103C3D4BC8690B7D11C55ecBa28894995cc2aCd8"
+    ),
+}
 KEY_TXS = {
     "permissionless_propose_epoch501": (
         "0xfc5d260cdfdabab8bf033c0657538645052055f5ef8f8a45134b4a8611edc8aa"
     ),
-    "independent_challenger_finalize": (
+    "independent_challenger_finalize_epoch501": (
         "0xee1047cbad6a0e41b1248b2524269de01850765743625e9191e26eb7111a7e8e"
     ),
     "onchain_fraud_proof_slash": (
         "0xd857e759ce9e11b14d951eff0c372590ecd190571d8abb8d04276548253a0b7e"
+    ),
+    "wan_epoch616_8b_promote_propose": (
+        "0x4737122b564f318f090d9dcb936a16e41b5cb30c1855a8a7e2873a0219ccc2fe"
+    ),
+    "wan_epoch616_8b_promote_challenger_finalize": (
+        "0x39ef707a8b6e2760ed2a1f7be2b1891cdbe3488b7cdefaf3c08e44f0724550ac"
     ),
 }
 
@@ -47,11 +60,12 @@ def rpc(method: str, params: list) -> dict:
 def main() -> int:
     failures = []
 
-    code = rpc("eth_getCode", [ESCROW_V2, "latest"]).get("result", "0x")
-    if len(code) > 1000:
-        print(f"[ok] NeoCommonsEscrowV2 deployed at {ESCROW_V2} ({(len(code) - 2) // 2} bytes)")
-    else:
-        failures.append(f"no bytecode at {ESCROW_V2}")
+    for name, addr in ESCROW_CONTRACTS.items():
+        code = rpc("eth_getCode", [addr, "latest"]).get("result", "0x")
+        if len(code) > 1000:
+            print(f"[ok] {name} deployed at {addr} ({(len(code) - 2) // 2} bytes)")
+        else:
+            failures.append(f"no bytecode at {addr} ({name})")
 
     for label, txh in KEY_TXS.items():
         receipt = rpc("eth_getTransactionReceipt", [txh]).get("result")

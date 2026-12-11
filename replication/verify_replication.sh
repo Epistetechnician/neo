@@ -1,39 +1,119 @@
 #!/usr/bin/env bash
 # Neo independent replication / audit harness (host-native path).
+# Pass --offline to skip the live read-only Base Sepolia RPC check (step 6).
 # For the hermetic path, see replication/Dockerfile.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "==> [1/5] Building Rust verification binaries (neo_node, neo_verify)"
+OFFLINE=0
+if [ "${1:-}" = "--offline" ]; then
+  OFFLINE=1
+fi
+
+echo "==> [1/6] Building Rust verification binaries (neo_node, neo_verify)"
 if [ ! -x target/debug/neo_verify ]; then
   cargo build -p neo-cli --bins
 fi
 
-echo "==> [2/5] Regenerating canonical epoch from scratch (real PyTorch LoRA workers)"
+echo "==> [2/6] Regenerating canonical epoch from scratch (real PyTorch LoRA workers)"
 PYTHONPATH=python python3 replication/generate_canonical_epoch.py
 
-echo "==> [3/5] Offline-verifying the canonical signed epoch bundle"
+echo "==> [3/6] Offline-verifying the canonical signed epoch bundle"
 target/debug/neo_verify replication/artifacts/canonical_epoch_bundle.json || \
   cargo run --quiet -p neo-cli --bin neo_verify -- replication/artifacts/canonical_epoch_bundle.json
 
-echo "==> [4/5] Verifying committed real-weight H100 receipts are structurally intact"
+echo "==> [4/6] Offline-verifying Epoch 616 real-weight 8B WAN Promote bundle (FRI/STARK + Freivalds + PQ + e-process)"
+python3 - <<'PY'
+import gzip
+import json
+import os
+import subprocess
+import tempfile
+
+bundle_gz = "benchmarks/b6_multihost_wan/epoch8b_workspace/governor_bundle_8b.json.gz"
+promote_receipt = json.load(open("benchmarks/b6_multihost_wan/wan_epoch616_svd_promote_receipt.json"))
+settle_receipt = json.load(open("benchmarks/b6_multihost_wan/base_sepolia_wan_epoch616_promote_settlement_receipt.json"))
+
+raw = gzip.open(bundle_gz, "rb").read()
+with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
+    tf.write(raw)
+    tmp_path = tf.name
+
+try:
+    res = subprocess.run(["target/debug/neo_verify", tmp_path], capture_output=True, text=True, check=True)
+    verdict = res.stdout.strip()
+    print(f"[ok] neo_verify(Epoch 616): {verdict}")
+    assert verdict == promote_receipt["verdict"], (verdict, promote_receipt["verdict"])
+    assert "epoch=616" in verdict and "admitted=4" in verdict and "decision=Promote" in verdict
+
+    bundle = json.loads(raw)
+    as_hex = lambda bs: "0x" + bytes(bs).hex()
+    bundle_digest = as_hex(bundle["bundle_digest"])
+    cand_root = as_hex(bundle["candidate_weights_root"])
+    freiv_root = as_hex(bundle["freivalds_epoch_root"])
+    ledger_head = as_hex(bundle["holdout_receipts"][-1]["entry_hash"])
+    payouts = [p["share_bps"] for p in bundle["payouts"]]
+
+    assert bundle_digest == settle_receipt["bundle_digest"], (bundle_digest, settle_receipt["bundle_digest"])
+    assert cand_root == settle_receipt["candidate_weights_root"], (cand_root, settle_receipt["candidate_weights_root"])
+    assert freiv_root == settle_receipt["freivalds_epoch_root"], (freiv_root, settle_receipt["freivalds_epoch_root"])
+    assert ledger_head == settle_receipt["holdout_ledger_head"], (ledger_head, settle_receipt["holdout_ledger_head"])
+    assert payouts == settle_receipt["payouts_bps"] and sum(payouts) == 10000, payouts
+    assert promote_receipt["hash_verified"] == [0, 1, 2, 3] and promote_receipt["hash_failed"] == []
+    assert promote_receipt["eb_mdl_lcb"] > 0.020
+    assert promote_receipt["core_fallback_lcb"] > 0.0
+    assert promote_receipt["matched_progress_replay_kl"] <= 0.050
+    assert promote_receipt["discriminant_safety_retention_margin_aware"] >= 0.990
+    assert promote_receipt["wiregate_candidate_drift"] >= 0.850
+    print(
+        f"[ok] Epoch 616 roots & payouts bound to Base Sepolia receipt: "
+        f"payouts={payouts} (sum=10000 bps), digest={bundle_digest[:18]}..."
+    )
+finally:
+    os.unlink(tmp_path)
+PY
+
+echo "==> [5/6] Verifying Epoch 617 multi-owner L3 receipt, KG-4 receipts, and crypto-hardening tests"
 python3 - <<'PY'
 import json
+
 for path in (
     "benchmarks/b1_real_qwen/modal_qwen3_8b_10task_receipt.json",
     "benchmarks/b5_kg4_rlvr/modal_qwen3_8b_rlvr_kg4_receipt.json",
 ):
     r = json.load(open(path))
     print(f"[ok] {path}: keys={len(r)} present")
+
 kg4 = json.load(open("benchmarks/b5_kg4_rlvr/modal_qwen3_8b_rlvr_kg4_receipt.json"))
 rv = kg4["rust_verified_epoch"]
 assert rv["decision"] == "Promote", rv["decision"]
 assert rv["worker4_rejected"] is True
 assert rv["admitted_count"] == 4
 print("[ok] KG-4 receipt: decision=Promote, 4/4 honest admitted, Byzantine worker rejected")
-PY
 
-echo "==> [5/5] Checking live on-chain settlement evidence (read-only public RPC)"
-python3 replication/check_onchain.py
+ep617 = json.load(open("benchmarks/b6_multihost_wan/wan_epoch617_multi_owner_l3_receipt.json"))
+coord617 = json.load(open("benchmarks/b6_multihost_wan/epoch617_l3/coordinator_result.json"))["receipt"]
+assert ep617["epoch_id"] == 617 and coord617["epoch_id"] == 617
+assert ep617["mesh_receipt"]["admitted_count"] == 3 and coord617["admitted_count"] == 3
+assert ep617["mesh_receipt"]["rejected_tcp_count"] == 0
+assert ep617["mesh_receipt"]["candidate_weights_root"] == coord617["candidate_weights_root"]
+assert coord617["post_merge_orth_leak_sq"] < 1e-30
+ext = ep617["workers"]["33"]
+assert ext["operator"] == "independent_external_operator" and ext["accepted"] is True
+print(
+    f"[ok] Epoch 617 multi-owner L3 receipt: 3/3 admitted (incl. independent M1 Air worker_seed=33), "
+    f"leak={coord617['post_merge_orth_leak_sq']:.3e}, root={coord617['candidate_weights_root'][:16]}..."
+)
+PY
+cargo test --quiet -p neo-mesh operator_held_pq_pubkey_registration_admits_owner_and_rejects_impersonator
+cargo test --quiet -p neo-stark multi_layer_36_layer_freivalds_proves_all_layers_and_catches_single_layer_poison
+echo "[ok] Crypto hardening verified: operator-held PQ pubkeys + 36-layer full-delta Freivalds"
+
+if [ "$OFFLINE" -eq 1 ]; then
+  echo "==> [6/6] Skipping live Base Sepolia RPC check (--offline mode)"
+else
+  echo "==> [6/6] Checking live on-chain settlement evidence (read-only public Base Sepolia RPC)"
+  python3 replication/check_onchain.py
+fi
 
 echo "==> REPLICATION AUDIT PASSED"

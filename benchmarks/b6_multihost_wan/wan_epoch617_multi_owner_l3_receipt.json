@@ -1,0 +1,55 @@
+{
+  "epoch_id": 617,
+  "date": "2026-12-11",
+  "milestone": "First genuine multi-owner L3 WAN epoch — independent external human operator on separate hardware (Apple M1 MacBook Air 8GB) trained a nullspace-projected delta locally with on-device entropy, generated a real FRI/STARK + Freivalds + T1LatticePq proof on-device, and submitted over public-internet rustls TLS to the Modal datacenter coordinator.",
+  "honest_scope": {
+    "what_is_proven": "Genuine multi-owner WAN L3 protocol execution across two independent human operators, separate physical machines, separate networks/IPs, public-internet TLS transport, on-device training, and on-device FRI/STARK + Freivalds + PQ proving.",
+    "what_remains_open": [
+      "Epoch 617 ran the compact 16x64 protocol mesh (8GB M1 cannot fit Qwen3-8B-Base locally); combining multi-owner L3 with a real-weight 8B Promote in a single epoch remains open.",
+      "Identity registration used v1 deterministic worker_seed (33) in mesh_spec.json; operator-held asymmetric PQ public-key registration without shared seed bytes remains v2 hardening."
+    ]
+  },
+  "coordinator": {
+    "host": "Modal datacenter (modal_coordinator.py)",
+    "app_id": "ap-uZoQwMeCZD29iTh5Qdm5MR",
+    "tunnel_url": "https://5rwqguzr6oz7nl.r502.modal.host",
+    "transport": "public-internet rustls TLS (:443)"
+  },
+  "workers": {
+    "11": {
+      "operator": "primary_owner",
+      "hardware": "Mac (Apple Silicon)",
+      "orth_leak_sq": 1.844e-34,
+      "wire_drift": 0.0291,
+      "accepted": true
+    },
+    "12": {
+      "operator": "primary_owner",
+      "hardware": "Mac (Apple Silicon)",
+      "orth_leak_sq": 2.142e-34,
+      "wire_drift": 0.0332,
+      "accepted": true
+    },
+    "33": {
+      "operator": "independent_external_operator",
+      "hardware": "Apple M1 MacBook Air 8GB (arm64 / macOS-26.6.2-arm64-arm-64bit)",
+      "nonce_byte": 125,
+      "orth_leak_sq": 2.247e-34,
+      "wire_drift": 0.0311,
+      "accepted": true
+    }
+  },
+  "mesh_receipt": {
+    "admitted_count": 3,
+    "admitted_tcp_count": 3,
+    "rejected_tcp_count": 0,
+    "assumption_tier": "T1LatticePq",
+    "candidate_weights_root": "6af8c810a657edab2c6fa987c658233b01e1a9fefba1a09271fa1ef9bb8190be",
+    "clip_radius_rho": 0.06504143537790216,
+    "clipped_worker_ids": [],
+    "consensus_delta_norm": 0.037857833522955006,
+    "outer_step_delta_norm": 0.06435831698902354,
+    "post_merge_orth_leak_sq": 1.413261755411053e-35,
+    "requires_consolidation": false
+  }
+}

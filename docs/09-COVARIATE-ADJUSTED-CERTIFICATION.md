@@ -171,10 +171,11 @@ A rigorous post-campaign audit of `benchmarks/b6_multihost_wan/` before banking 
 2. **Stale Consensus Reference for `sketch_binding_cosine` (`modal_8b_governor.py:244`):** `modal_8b_governor.py` read `coordinator_result_8b.json` (which still held Epoch 608's 4-worker compact consensus) rather than the current epoch's `coordinator_result.json`. This explains why `sketch_binding_cosine` was `0.8757` in Epoch 607 (matching 2-worker consensus) but dropped to `-0.0307` (Epoch 610) and `0.0224` (Epoch 614).
 3. **Epoch 614 Worker-Count Discrepancy (`govern_8b_epoch.py:20`):** In Epoch 614, `worker2_result.json` recorded `"accepted": false` with empty `submit_stdout` (and `coordinator_result.json` recorded `"error": "timeout waiting for epoch completion"`), while workers `0`, `1`, and `3` recorded `"accepted": true` over WAN TCP. Because `govern_8b_epoch.py:20` unconditionally loads all `worker{0..3}_result.json` compact sketches into `neo_node` without filtering on `wr["accepted"]`, `neo_verify` printed `VERIFIED epoch=614 admitted=4 decision=Reject`. Future runs must filter `wrs = [wr for wr in wrs if wr.get("accepted")]` and bind `coordinator_result.json` by matching `epoch_id`.
 
-**Pre-Epoch-615 Fix Checklist (3 lines, not executed now since campaign is banked):**
-- `modal_8b_governor.py:243`: load all `accepted` workers from `range(len(spec["worker_seeds"]))`.
-- `modal_8b_governor.py:244`: assert `coord["receipt"]["epoch_id"] == spec["epoch_id"]` before computing `sketch_binding_cosine`.
-- `govern_8b_epoch.py:20`: filter `wrs` to `wr.get("accepted") is True` so `neo_node` only assembles WAN-admitted workers.
+**Harness Audit Resolution (Fixed and Verified in Epoch 615):**
+- `modal_8b_governor.py:243`: fixed to load all `accepted` workers from `range(len(spec["worker_seeds"]))` — Epoch 615 verified `hash_verified = [0, 1, 2, 3]` (`hash_failed = []`).
+- `modal_8b_governor.py:244`: fixed to load `coordinator_result.json` and assert `coord["receipt"]["epoch_id"] == spec["epoch_id"]` — Epoch 615 `sketch_binding_cosine` jumped to **`0.9975`**.
+- `govern_8b_epoch.py:20`: fixed to filter `wrs` on `wr.get("accepted") is True` and assert matching `epoch_id` before invoking `neo_node`.
+- `modal_coordinator.py:46`: bumped internal wait deadline `3000s → 9000s` so the coordinator never times out during H100 training.
 
 ---
 
@@ -190,6 +191,7 @@ Retained verbatim per repository rules (`AGENTS.md`):
 | 4 | Tightening Frobenius cap (`0.35 → 0.20`) resolves safety without harming capability | 610 | `KL` dropped `0.022 → 0.0067`, but lift vanished (`47.73% → 47.48%`) and raw safety stayed `0.9772` | **Falsified** (capability/safety tradeoff is real) | `wan_epoch610_safetycap_negative_receipt.json` |
 | 5 | Doubling basis rank (`128 → 256`) fixes `~1–2%` anchor argmax flips via reduced compounding leak | 613a | Raw safety `0.9819` vs `0.9883` at rank-128 (no dose-response) | **Falsified** (exposed knife-edge argmax artifact) | `wan_epoch613_rank256_falsification_receipt.json` |
 | 6 | Amplifying local training (`lr 2e-3 → 3e-3`, 2× passes) pushes merged effect past certifiability floor | 614 | Per-worker rates `0.46–0.65`, but merged `EB LCB = -0.0137`, `core LCB = -0.0376` | **Falsified** (isolated merge interference) | `wan_epoch614_amplification_negative_receipt.json` |
+| 7 | Random epoch-shared frozen orthonormal nullspace LoRA-$A$ (train $B$ only) eliminates merge interference and lifts holdout | 615 | All 4/4 workers hash-verified, `sketch_binding_cosine = 0.9975`, `KL = 0.00173`, **raw argmax `0.9932`**, margin-aware safety `1.0000`, but holdout `-0.51pp` (`EB LCB = -0.0424`) | **Falsified** (random rank-8 $A$ in $d_{\text{in}}=12288$ lacks task expressivity; needs data-driven/SVD shared $A$) | `wan_epoch615_shared_a_receipt.json` |
 
 ---
 
@@ -204,6 +206,7 @@ Full line-item attribution is maintained in [`docs/spend-ledger.md`](spend-ledge
 | B6 Epochs 607–609 | First 8B WAN epoch + settlement, KG-4 positive lift, power/continuous tests, RPi5 key-separation | `~$29.15` (`+$26.10`) |
 | B6 Epoch 608d (Covariate-adjusted cert) | Per-item score capture & reserve evals on H100 | `~$43.15` (`+$14.00`) |
 | B6 Epochs 610–614 | Cap negative, safety basis, rank-256 falsification, margin-aware re-evals, amplification negative | `~$145.15` (`+$102.00`) |
+| B6 Epoch 615 | Harness audit fixes + 4/4 shared frozen orthonormal nullspace LoRA-$A$ (`k=8`, `n=1000`) | `~$148.95` (`+$3.80`) |
 
 All Modal apps were verified stopped at campaign close.
 

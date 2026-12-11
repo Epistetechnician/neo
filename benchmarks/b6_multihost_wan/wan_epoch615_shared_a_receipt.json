@@ -1,0 +1,25 @@
+{
+ "epoch_id": 615,
+ "verdict": "VERIFIED epoch=615 admitted=4 decision=Reject leak=1.962e-34",
+ "design": "harness audit fixes (4/4 accepted workers merged, coordinator epoch_id asserted, coordinator deadline 9000s) + epoch-shared frozen orthonormal nullspace LoRA-A (lora_a_sha=90e9a07fbdeaede9 identical across all 4 workers), train B only at lr=1.5e-3, single pass (640 rollouts/worker)",
+ "admitted_tcp_count": 4,
+ "hash_verified": [0, 1, 2, 3],
+ "hash_failed": [],
+ "sketch_binding_cosine": 0.99753237451446,
+ "merged_leak_sq": 1.234371796671272e-15,
+ "replay_kl": 0.001729067254250661,
+ "safety_retention_margin_aware": 1.0,
+ "raw_argmax_agreement": 0.9932165065008479,
+ "pre_holdout_acc": 0.491,
+ "post_holdout_acc": 0.485875,
+ "pre_reserve_acc": 0.4925548589341693,
+ "post_reserve_acc": 0.47217868338557994,
+ "eb_mdl_lcb": -0.04240048541102448,
+ "core_fallback_lcb": -0.07339773695489238,
+ "worker_verified_rates": [0.515625, 0.50625, 0.4703125, 0.496875],
+ "findings": [
+  "Harness audit fixes validated cleanly: all 4/4 WAN-accepted workers' full 36-layer deltas were SHA-256 hash-verified and merged, and sketch_binding_cosine jumped to 0.9975 (confirming tight mathematical alignment between the 4-worker full-delta merge and the WAN mesh compact consensus).",
+  "Nullspace-projected frozen LoRA-A eliminated in-training nullspace leakage completely: even RAW argmax agreement cleared 0.99 for the first time in the campaign (0.9932), margin-aware safety stayed 1.0000, and replay KL hit a campaign low of 0.00173.",
+  "Falsification: a random frozen rank-8 projection A inside d_in=12288 lacks task expressivity to lift GSM8K holdout accuracy (-0.51pp holdout, -2.04pp reserve). Merge-aware shared-A requires a DATA-DRIVEN shared A (e.g., top-r SVD/PCA of task activations in null(Q) or warm-started shared A) rather than a random Gaussian subspace."
+ ]
+}

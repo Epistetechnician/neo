@@ -240,8 +240,18 @@ def main() -> None:
         str(REPO / "benchmarks/b6_multihost_wan/epoch8b_workspace")
     )
     spec = json.load(open(ws / "mesh_spec_8b.json"))
-    wrs = [json.load(open(ws / f"worker{i}_result.json")) for i in (0, 1)]
-    coord = json.load(open(ws / "coordinator_result_8b.json"))
+    all_wrs = [
+        json.load(open(ws / f"worker{i}_result.json"))
+        for i in range(len(spec["worker_seeds"]))
+    ]
+    wrs = [wr for wr in all_wrs if wr.get("accepted")]
+    if not wrs:
+        raise RuntimeError("no WAN-accepted workers found for governor evaluation")
+    coord_path = ws / "coordinator_result.json"
+    coord = json.load(open(coord_path))
+    coord_epoch = coord.get("receipt", {}).get("epoch_id")
+    if coord_epoch != spec["epoch_id"]:
+        raise RuntimeError(f"coordinator epoch_id mismatch: {coord_epoch} != {spec['epoch_id']}")
     consensus = coord["receipt"]["raw_consensus_delta"]
     r = govern.remote(wrs, consensus, spec)
     (ws / "governor_8b_result.json").write_text(json.dumps(r))

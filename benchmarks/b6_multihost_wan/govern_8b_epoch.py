@@ -16,8 +16,17 @@ WS = Path(__file__).resolve().parent / "epoch8b_workspace"
 def main() -> None:
     spec = json.load(open(WS / "mesh_spec_8b.json"))
     gov = json.load(open(WS / "governor_8b_result.json"))
-    coord = json.load(open(WS / "coordinator_result_8b.json"))
-    wrs = [json.load(open(WS / f"worker{i}_result.json")) for i in range(len(spec["worker_seeds"]))]
+    coord = json.load(open(WS / "coordinator_result.json"))
+    coord_epoch = coord.get("receipt", {}).get("epoch_id")
+    if coord_epoch != spec["epoch_id"]:
+        raise RuntimeError(f"coordinator epoch_id mismatch: {coord_epoch} != {spec['epoch_id']}")
+    all_wrs = [
+        json.load(open(WS / f"worker{i}_result.json"))
+        for i in range(len(spec["worker_seeds"]))
+    ]
+    wrs = [wr for wr in all_wrs if wr.get("accepted")]
+    if not wrs:
+        raise RuntimeError("no WAN-accepted workers found for neo_node assembly")
 
     # mesh-admitted compact submissions in EpochRunRequest shape
     subs = []

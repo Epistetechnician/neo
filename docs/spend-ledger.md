@@ -29,3 +29,4 @@
 | 2026-12-09 | b6 epoch 613: rank256 setup + 4x H100 RLVR + eval | Modal | ~\$18.00 | cumulative ~\$113.15 |
 | 2026-12-09 | b6 epoch 613 margin-aware + k8 re-evals (no retraining) | Modal | ~\$12.00 | cumulative ~\$125.15 |
 | 2026-12-09 | b6 epoch 614: amplified 4x H100 RLVR + eval | Modal | ~\$20.00 | cumulative ~\$145.15 |
+| 2026-12-11 | b6 epoch 615: harness audit fixes + 4x H100 shared frozen orthonormal nullspace LoRA-A + 4-worker hash-verified governor eval (`k=8`, `n=1000`, `sketch_binding_cosine=0.9975`, raw safety `0.9932`, margin safety `1.0`, `Reject`) | Modal | `~$3.80` | cumulative `~$148.95` |

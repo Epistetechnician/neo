@@ -6,7 +6,6 @@ factors. Returns the full factors + compact submission to the driver for governo
 
 import hashlib
 import json
-import math
 import os
 import pathlib
 import sys
@@ -89,16 +88,22 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
         q_base.append(torch.tensor(qb[li], device=device, dtype=torch.float32))
 
     problems = load_gsm8k_problems()
-    # Dr. GRPO RLVR training on own shard (same recipe as KG-4, rank-8 LoRA, nullspace-projected)
+    # Merge-aware Dr. GRPO RLVR: epoch-shared frozen orthonormal LoRA-A projected
+    # into null(Q) so all workers train B in a common subspace (zero cross-term
+    # merge interference, exact nullspace invariance during every gradient step).
     shard = problems[shard_offset : shard_offset + 160]
-    gen = torch.Generator(device=device).manual_seed(seed + worker_idx)
-    lora_rank, lr = 8, 3.0e-3
+    shared_gen = torch.Generator(device=device).manual_seed(int(spec["epoch_id"]) * 1009 + 42)
+    lora_rank, lr = 8, 1.5e-3
     lora_a, lora_b = [], []
-    for _ in range(n_layers):
-        a = torch.randn((lora_rank, d_in), device=device, dtype=torch.float32, generator=gen)
-        a = a * (0.02 / math.sqrt(d_in))
+    for li in range(n_layers):
+        a_raw = torch.randn((d_in, lora_rank), device=device, dtype=torch.float32,
+                            generator=shared_gen)
+        q = q_base[li]
+        a_raw = a_raw - q @ (q.T @ a_raw)
+        a_orth, _ = torch.linalg.qr(a_raw)
+        a = (0.5 * a_orth[:, :lora_rank].T).contiguous()
         b = torch.zeros((d_out, lora_rank), device=device, dtype=torch.float32)
-        a.requires_grad_(True)
+        a.requires_grad_(False)
         b.requires_grad_(True)
         lora_a.append(a)
         lora_b.append(b)
@@ -113,13 +118,13 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
 
     for li, dp in enumerate(down_projs):
         handles.append(dp.register_forward_hook(make_lora_hook(li)))
-    opt = torch.optim.AdamW(lora_a + lora_b, lr=lr, weight_decay=0.0)
+    opt = torch.optim.AdamW(lora_b, lr=lr, weight_decay=0.0)
     n_rollouts, n_hits = 0, 0
     group_size = 4
 
     try:
-        for b_start in range(0, len(shard) * 2, 8):
-            batch = shard[b_start % len(shard) : (b_start % len(shard)) + 8]
+        for b_start in range(0, len(shard), 8):
+            batch = shard[b_start : b_start + 8]
             if len(batch) < 8:
                 continue
             prompts = [x["prompt"] for x in batch]
@@ -174,7 +179,7 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
                     shift_labels.view(-1), ignore_index=-100)
                 eff_adv = max(adv, -0.25)
                 (eff_adv * nll / denom).backward()
-            torch.nn.utils.clip_grad_norm_(lora_a + lora_b, 1.0)
+            torch.nn.utils.clip_grad_norm_(lora_b, 1.0)
             opt.step()
     finally:
         for h in handles:

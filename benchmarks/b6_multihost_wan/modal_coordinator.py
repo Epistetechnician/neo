@@ -43,7 +43,7 @@ def serve(spec: dict, expected_peers: int) -> dict:
             stderr=subprocess.STDOUT,
             text=True,
         )
-        deadline = time.time() + 3000
+        deadline = time.time() + 9000
         while time.time() < deadline:
             try:
                 with open("/tmp/receipt.json") as f:

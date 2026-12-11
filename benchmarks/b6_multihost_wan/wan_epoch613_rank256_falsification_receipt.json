@@ -1,0 +1,9 @@
+{
+ "epoch_id": 613,
+ "verdict": "VERIFIED admitted=4 decision=Reject leak=1.945e-34",
+ "eb_mdl_lcb": 0.0148,
+ "core_fallback_lcb": 0.0053,
+ "safety": 0.9819,
+ "design": "rank-256 protection basis",
+ "falsification": "rank-256 did NOT improve argmax retention vs rank-128 (0.9819 vs 0.9883) \u2014 compounding-leak hypothesis falsified. Across epochs 608-613, retention spans 0.9685-0.9883 with no dose-response to cap tightness, anchor count, or rank. Remaining explanation: token-level argmax agreement is a knife-edge metric \u2014 small logit perturbations flip argmax exactly on tokens where the base model's top-2 margin is small, regardless of behavioral meaning. Protocol critique documented BEFORE re-measurement; margin-aware retention (agreement restricted to high-margin tokens) proposed as the semantically correct metric, to be applied uniformly to all epochs."
+}

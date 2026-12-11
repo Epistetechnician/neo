@@ -92,7 +92,7 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
     # Dr. GRPO RLVR training on own shard (same recipe as KG-4, rank-8 LoRA, nullspace-projected)
     shard = problems[shard_offset : shard_offset + 160]
     gen = torch.Generator(device=device).manual_seed(seed + worker_idx)
-    lora_rank, lr = 8, 2.0e-3
+    lora_rank, lr = 8, 3.0e-3
     lora_a, lora_b = [], []
     for _ in range(n_layers):
         a = torch.randn((lora_rank, d_in), device=device, dtype=torch.float32, generator=gen)
@@ -118,8 +118,9 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
     group_size = 4
 
     try:
-        for b_start in range(0, len(shard), 8):
-            batch = shard[b_start : b_start + 8]
+        for b_start in range(0, len(shard) * 2, 8):
+            batch = shard[b_start % len(shard) : (b_start % len(shard)) + 8]
+            if len(batch) < 8: continue
             prompts = [x["prompt"] for x in batch]
             enc = tokenizer(prompts, return_tensors="pt", padding=True,
                             truncation=True, max_length=256).to(device)

@@ -25,3 +25,7 @@
 | 2026-12-09 | b6 covariate-cert evals x2 (per-item capture + reserve) H100 ~200min | Modal | ~\$14.00 | cumulative ~\$43.15 |
 | 2026-12-09 | b6 epoch 610: 4x H100 RLVR training + governor eval k4 n1000 | Modal | ~\$16.00 | cumulative ~\$59.15 |
 | 2026-12-09 | b6 epoch 611: setup + 4x H100 RLVR + governor eval k4 n1000 | Modal | ~\$18.00 | cumulative ~\$77.15 |
+| 2026-12-09 | b6 epoch 612: setup + 4x H100 RLVR + governor eval | Modal | ~\$18.00 | cumulative ~\$95.15 |
+| 2026-12-09 | b6 epoch 613: rank256 setup + 4x H100 RLVR + eval | Modal | ~\$18.00 | cumulative ~\$113.15 |
+| 2026-12-09 | b6 epoch 613 margin-aware + k8 re-evals (no retraining) | Modal | ~\$12.00 | cumulative ~\$125.15 |
+| 2026-12-09 | b6 epoch 614: amplified 4x H100 RLVR + eval | Modal | ~\$20.00 | cumulative ~\$145.15 |

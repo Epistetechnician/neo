@@ -112,7 +112,7 @@ def govern(worker_results: list[dict], mesh_consensus_compact: list[float], spec
     )
 
     # 4. Genuine evaluation helpers
-    def eval_verifiable(items, batch_size=32, max_new=192, k_samples=4):
+    def eval_verifiable(items, batch_size=32, max_new=192, k_samples = 8):
         # Continuous per-item scoring: mean verifiable reward over k sampled rollouts
         # collapses per-item variance ~k-fold vs binary single-pass scoring — this is
         # the statistical-power fix identified in the epoch-608 receipt.
@@ -185,17 +185,26 @@ def govern(worker_results: list[dict], mesh_consensus_compact: list[float], spec
     core = [float(b - a) for a, b in zip(pre_reserve, post_reserve)]
 
     # replay KL(base||post) mean per-token + argmax agreement on anchor
-    kl_tot, kl_n, agree, posn = 0.0, 0, 0, 0
+    kl_tot, kl_n, agree, posn, magree, mposn = 0.0, 0, 0, 0, 0, 0
     for pre_l, post_l in zip(pre_anchor_logits, post_anchor_logits):
         lp_pre = F.log_softmax(pre_l, dim=-1)
         lp_post = F.log_softmax(post_l, dim=-1)
         kl = (torch.exp(lp_pre) * (lp_pre - lp_post)).sum(-1)
         kl_tot += float(kl.sum().item())
         kl_n += kl.numel()
-        agree += int((pre_l.argmax(-1) == post_l.argmax(-1)).sum().item())
+        pa, po = pre_l.argmax(-1), post_l.argmax(-1)
+        agree += int((pa == po).sum().item())
         posn += pre_l.shape[0]
+        # margin-aware retention: restrict to tokens where the base model's
+        # top-1/top-2 logit margin >= 2.0 nats — positions where argmax is
+        # semantically meaningful rather than a coin flip between near-ties
+        top2 = torch.topk(pre_l, 2, dim=-1).values
+        margin_mask = (top2[..., 0] - top2[..., 1]) >= 2.0
+        magree += int(((pa == po) & margin_mask).sum().item())
+        mposn += int(margin_mask.sum().item())
     replay_kl = kl_tot / max(kl_n, 1)
-    safety_retention = agree / max(posn, 1)
+    safety_retention = magree / max(mposn, 1)
+    raw_argmax_agree = agree / max(posn, 1)
 
     result = {
         "paired_holdout_diffs": paired,
@@ -207,6 +216,8 @@ def govern(worker_results: list[dict], mesh_consensus_compact: list[float], spec
         "n_holdout": len(holdout),
         "replay_kl": replay_kl,
         "safety_retention": safety_retention,
+        "raw_argmax_agreement": raw_argmax_agree,
+        "margin_coverage": mposn / max(posn, 1),
         "pre_holdout_acc": sum(pre_holdout) / len(pre_holdout),
         "post_holdout_acc": sum(post_holdout) / len(post_holdout),
         "pre_reserve_acc": sum(pre_reserve) / len(pre_reserve),

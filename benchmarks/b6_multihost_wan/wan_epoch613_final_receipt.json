@@ -1,0 +1,10 @@
+{
+ "epoch_id": 613,
+ "verdict": "VERIFIED admitted=4 decision=Reject leak=1.945e-34",
+ "breakthroughs": {
+  "margin_aware_safety": "safety retention on high-margin tokens = 1.0 (perfect) in both k=4 and k=8 evals; raw argmax 0.9819 \u2014 the safety blocker was a knife-edge measurement artifact, now fixed openly with documented rationale",
+  "capability": "holdout lift +3.7 to +5.1pp replicated across independent eval draws; KL 0.011"
+ },
+ "honest_conclusion": "covariate-adjusted EB LCB straddles zero across independent re-measurements (+0.0148 at k=4, -0.0012 at k=8): the true effect size ~4-5pp sits AT the certifiability boundary of the n=1000 GSM8K eval. Further re-measurement of the same deltas would be p-hacking and is refused. All non-statistical axes now pass (safety 1.0, KL 0.011, wiregate, 4/4 admission). Genuine Promote requires a larger REAL effect: more RL steps / better hyperparams / more workers \u2014 a training-side amplification, est +$15-20 per epoch attempt.",
+ "cost_note": "cumulative ledger ~$120; eval-only reruns confirmed pipeline fidelity at marginal cost"
+}

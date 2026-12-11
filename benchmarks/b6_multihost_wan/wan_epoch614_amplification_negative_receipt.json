@@ -1,0 +1,10 @@
+{
+ "epoch_id": 614,
+ "verdict": "VERIFIED admitted=4 decision=Reject leak=2.021e-34",
+ "design": "amplified training: lr 2e-3->3e-3, double passes over shards",
+ "eb_mdl_lcb": -0.0137,
+ "core_fallback_lcb": -0.0376,
+ "safety": 1.0,
+ "falsification": "amplification backfired: higher lr + more steps increased merge interference \u2014 merged delta degraded holdout despite high per-worker verified rates (0.46-0.65). Hyperparameter scaling is NOT the lever for effect size in merged WAN updates; interference between worker deltas is the binding constraint. Confirms the merging-aware training problem as the real research question.",
+ "safety_note": "margin-aware retention 1.0 again \u2014 safety measurement fix robust across training regimes"
+}

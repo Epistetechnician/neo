@@ -27,7 +27,7 @@
 \author{
 Shaan Patel\\
 \texttt{neo} Research Campaign (Epochs 607--617)\\
-\small Artifact Repository: \texttt{github.com/patelshaan/neo}
+\small Artifact Repository: \texttt{github.com/Epistetechnician/neo}
 }
 
 \date{April 2026}
@@ -51,7 +51,7 @@ We further report Epoch 617, Neo's first genuine multi-owner WAN epoch admitting
 
 Open, decentralized post-training promises to pool heterogeneous compute across untrusted operators~\cite{douillard2023diloco}, yet real-world deployment faces a sharp verification gap. Standard decentralized training protocols assume honest gradients or rely on fixed-horizon, uncertified benchmark checks that are vulnerable to sequential peeking ($p$-hacking), silent safety erosion, and Byzantine poisoning. Conversely, cryptographic proofs of training or weight constraints are rarely tested against actual multi-billion-parameter reinforcement learning with verifiable rewards (RLVR)~\cite{shao2024deepseekmath,liu2025drgrpo} where small updates must simultaneously improve held-out reasoning, preserve safety and base-model fluency, and survive multi-worker aggregation.
 
-In this paper, we document \textbf{Neo}, a fail-closed decentralized RLVR and model-promotion system, and report an 11-epoch real-weight WAN campaign (Epochs 607--617) on \texttt{Qwen/Qwen3-8B-Base}~\cite{qwen2025qwen3} and GSM8K~\cite{cobbe2021gsm8k}. Rather than presenting only a single cherry-picked success, we preserve the complete, receipt-backed falsification trail across seven negative/falsifying epochs (Epochs 607--615) that directly motivated each methodological breakthrough leading to Epoch 616's certified 8B WAN \texttt{Promote} and Epoch 617's genuine multi-owner WAN admission.
+In this paper, we document \textbf{Neo}, a fail-closed decentralized RLVR and model-promotion system, and report an 11-epoch real-weight WAN campaign (Epochs 607--617) on GSM8K~\cite{cobbe2021gsm8k} using \texttt{Qwen/Qwen3-8B-Base}~\cite{qwen2025qwen3}. Rather than presenting only a single cherry-picked success, we preserve the complete, receipt-backed falsification trail across seven negative/falsifying epochs (Epochs 607--615) that directly motivated each methodological breakthrough leading to Epoch 616's certified 8B WAN \texttt{Promote} and Epoch 617's genuine multi-owner WAN admission.
 
 \paragraph{Contributions.}
 \begin{enumerate}[leftmargin=*,itemsep=2pt]
@@ -167,7 +167,7 @@ Once Epoch 608d cleared both statistical capability axes, the sole remaining blo
     \item \textbf{Rank-256 Falsification \& Margin-Aware Metrology (Epochs 612--613):} Doubling safety anchors (Epoch 612: $0.9813$) and doubling basis rank $128 \to 256$ (Epoch 613a: $0.9819$) produced \emph{zero dose-response}, falsifying the compounding-leak hypothesis. Inspecting anchor logits revealed that the remaining $1$--$2\%$ flips occur almost exclusively on low-margin coin-flip tokens where the base model's top-1 and top-2 logits are nearly tied. Pre-documenting the fix prior to re-evaluation, we restrict argmax agreement to semantically decisive positions where the base logit margin satisfies $\Delta_{\text{logit}} = z_{(1)} - z_{(2)} \ge 2.0$\,nats ($81.2\%$ token coverage). Under this margin-aware metric, safety retention reached \textbf{1.0000} across Epochs 613 ($k=4$ and $k=8$), 614, and 615, and \textbf{0.99884} in Epoch 616.
 \end{enumerate}
 
-\section{Merge-Aware Distributed RLVR: SVD-Nullspace Shared LoRA-A}
+\section{Merge-Aware RLVR: SVD-Nullspace Shared LoRA-A}
 \label{sec:svd}
 
 With statistical certification and safety metrology solved, Epoch 613's independent-shard merge straddled zero ($+0.0148$ at $k=4$ vs.\ $-0.0012$ at $k=8$; deliberate stop against $p$-hacking). Epoch 614 tested local amplification ($\text{lr}\; 2\times 10^{-3} \to 3\times 10^{-3}$, $2\times$ shard passes): individual workers achieved strong verified rates ($0.46$--$0.65$), yet the merged model degraded ($\text{EB LCB} = -0.0137$, $\text{core LCB} = -0.0376$), isolating \textbf{cross-worker merge interference}~\cite{yadav2023ties} across independently rotated LoRA subspaces.
@@ -268,7 +268,7 @@ Table~\ref{tab:master} records the entire Epochs 607--617 campaign verbatim from
 To preserve strict scientific hygiene, we state explicitly what this work \emph{does not} yet demonstrate:
 \begin{enumerate}[leftmargin=*,itemsep=2pt]
     \item \textbf{Combined Multi-Owner 8B Epoch Remains Open:} Epoch 616 achieved a real-weight 8B WAN \texttt{Promote} + Base Sepolia settlement under single-owner Modal H100s; Epoch 617 achieved genuine multi-owner \texttt{L3} WAN admission on the compact $16\times 64$ protocol mesh using an external operator's 8\,GB M1 MacBook Air. Running a single epoch that combines independent external operators (on rented GPUs under their own accounts) with real 8B weights remains future work.
-    \item \textbf{Live Wiring of New Crypto Hardenings:} Both \texttt{worker\_pubkeys} asymmetric registration and 36-layer \texttt{MultiLayerFreivaldsProof} are implemented and verified by Rust unit/TCP tests, but Epochs 616 and 617 themselves predated this hardening commit (using v1 \texttt{worker\_seed} and sketch-plus-\texttt{SHA-256}-full-delta). Wiring both into the next live 8B WAN epoch and shipping a one-command third-party offline replication verifier (\texttt{replication/verify\_replication.sh}) are the immediate next engineering steps.
+    \item \textbf{Live Wiring of New Crypto Hardenings:} Both \texttt{worker\_pubkeys} asymmetric registration and 36-layer \texttt{MultiLayerFreivaldsProof} are implemented and verified by Rust unit/TCP tests, and one-command third-party offline/on-chain verification of Epochs 616 and 617 is provided via \texttt{replication/verify\_replication.sh} (with \texttt{--offline} mode). However, Epochs 616 and 617 themselves predated this hardening commit (using v1 \texttt{worker\_seed} and sketch-plus-\texttt{SHA-256}-full-delta); wiring both into the next live multi-owner 8B WAN epoch remains immediate follow-up work.
     \item \textbf{Benchmark Scope:} Real-weight evaluations used GSM8K ($n=1000$ holdout, $n=319$ reserve) and an 8--16 prompt safety anchor set on \texttt{Qwen/Qwen3-8B-Base}; extending SVD-nullspace shared LoRA-$A$ and covariate-adjusted certification to multi-domain code/math suites and larger base models is left to future work.
 \end{enumerate}
 

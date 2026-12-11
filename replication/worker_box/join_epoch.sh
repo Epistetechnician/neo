@@ -1,38 +1,61 @@
 #!/usr/bin/env bash
-# Neo WAN epoch — independent operator worker-in-a-box.
-# One command: build the mesh worker, generate your identity, prepare your submission.
-# Usage: ./join_epoch.sh <coordinator-host:port> <your-seed-byte> <deltas.npy>
+# Neo WAN epoch — independent operator worker-in-a-box (v2 operator-held PQ keys).
+# Step 1 (before epoch opens):
+#   ./replication/worker_box/join_epoch.sh keygen [keyfile] [pubkey_out]
+#   Share ONLY pubkey_out with the coordinator owner (never share keyfile).
+# Step 2 (once epoch is live):
+#   ./replication/worker_box/join_epoch.sh submit <coordinator-host:port> <mesh_spec.json> <deltas.npy> [keyfile]
 set -euo pipefail
-COORD="${1:?coordinator host:port, e.g. xxxx.r503.modal.host:443}"
-SEED="${2:?your secret seed byte 1-255 — you choose it, it IS your identity}"
-DELTAS="${3:?path to your trained deltas .npy (compact sketch shape from spec)}"
+cd "$(dirname "$0")/../.."
 
-echo "[1/3] building neo_mesh_worker (release)..."
-cargo build --release --bin neo_mesh_worker 2>&1 | tail -1
+CMD="${1:-help}"
+KEYFILE="${2:-$HOME/.neo_worker.key.json}"
 
-echo "[2/3] your identity is derived deterministically from your seed byte."
-echo "      the seed never leaves this machine except inside your own submission."
-echo "      REGISTER: tell the coordinator owner your seed byte ($SEED) so they"
-echo "      include it in the epoch spec's worker_seeds BEFORE the epoch opens."
+build_worker() {
+  if [ ! -x target/release/neo_mesh_worker ]; then
+    echo "[build] compiling neo_mesh_worker (release)..."
+    cargo build --release -p neo-cli --bin neo_mesh_worker 2>&1 | tail -1
+  fi
+}
 
-echo "[3/3] preparing submission template..."
-python3 - "$SEED" "$DELTAS" <<'PY'
-import json, sys
+case "$CMD" in
+  keygen)
+    PUBOUT="${3:-worker_pubkey.json}"
+    build_worker
+    ./target/release/neo_mesh_worker --keygen "$KEYFILE" --pubkey-out "$PUBOUT"
+    echo "[ok] private key saved (0600): $KEYFILE"
+    echo "[ok] send ONLY this public identity to the coordinator: $PUBOUT"
+    ;;
+  submit)
+    COORD="${2:?coordinator host:port, e.g. xxxx.r503.modal.host:443}"
+    SPEC="${3:?path to mesh_spec.json}"
+    DELTAS="${4:?path to your trained deltas .npy (compact sketch shape from spec)}"
+    KEY="${5:-$HOME/.neo_worker.key.json}"
+    build_worker
+    python3 - "$COORD" "$DELTAS" <<'PY'
+import json, os, sys
 import numpy as np
-seed, path = int(sys.argv[1]), sys.argv[2]
+coord, path = sys.argv[1], sys.argv[2]
 arr = np.load(path).astype(np.float64).flatten()
 sub = {
-    "worker_seed": seed,
-    "nonce_byte": seed,
-    "coordinator_addr": "",
+    "worker_seed": 0,
+    "nonce_byte": os.urandom(1)[0] or 1,
+    "coordinator_addr": coord,
     "delta_values": arr.tolist(),
     "wiregate_vec": [0.05] * 64,
     "measured_leak_sq": 1e-6,
     "measured_wire_drift": 0.04,
 }
-json.dump(sub, open("submission.json", "w"))
-print(f"submission.json written ({arr.size} delta values)")
-print(f"edit coordinator_addr to the tunnel address, then run:")
-print(f"  ./target/release/neo_mesh_worker --spec mesh_spec.json --submission submission.json")
+with open("submission.json", "w") as f:
+    json.dump(sub, f)
+print(f"[ok] submission.json written ({arr.size} delta values, target={coord})")
 PY
-echo "DONE. You are ready to join the epoch."
+    ./target/release/neo_mesh_worker --spec "$SPEC" --submission submission.json --keyfile "$KEY"
+    ;;
+  *)
+    echo "Usage:"
+    echo "  $0 keygen [keyfile] [pubkey_out]"
+    echo "  $0 submit <coordinator-host:port> <mesh_spec.json> <deltas.npy> [keyfile]"
+    exit 1
+    ;;
+esac

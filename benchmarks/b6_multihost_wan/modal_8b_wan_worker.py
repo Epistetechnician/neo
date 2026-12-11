@@ -49,7 +49,8 @@ MODEL_ID = "Qwen/Qwen3-8B-Base"
 
 @app.function(image=image, gpu="H100", timeout=3600, volumes={"/cache": vol, "/da": davol})
 def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
-                     coordinator_host: str, out_dir: str = "/tmp") -> dict:
+                     coordinator_host: str, out_dir: str = "/tmp",
+                     keyfile_json: str | None = None) -> dict:
     import subprocess
 
     import numpy as np
@@ -267,11 +268,15 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
     import shutil
     shutil.copy("/da/epoch8b/neo_mesh_worker_linux", "/tmp/neo_mesh_worker")
     os.chmod("/tmp/neo_mesh_worker", 0o755)
-    proc = subprocess.run(
-        ["/tmp/neo_mesh_worker", "--spec", f"{out_dir}/mesh_spec.json",
-         "--submission", f"{out_dir}/sub.json"],
-        capture_output=True, text=True, timeout=300,
-    )
+    cmd = ["/tmp/neo_mesh_worker", "--spec", f"{out_dir}/mesh_spec.json",
+           "--submission", f"{out_dir}/sub.json"]
+    if keyfile_json is not None:
+        key_path = f"{out_dir}/worker_key.json"
+        with open(key_path, "w") as kf:
+            kf.write(keyfile_json)
+        os.chmod(key_path, 0o600)
+        cmd.extend(["--keyfile", key_path])
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     accepted = False
     try:
         accepted = json.loads(proc.stdout.strip().splitlines()[-1]).get("accepted", False)
@@ -296,7 +301,7 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
     }
 
 @app.local_entrypoint()
-def main(worker_idx: int = 0) -> None:
+def main(worker_idx: int = 0, keyfile_path: str = "") -> None:
     import json as j
     import pathlib
     ws = pathlib.Path(
@@ -306,6 +311,7 @@ def main(worker_idx: int = 0) -> None:
     tunnel = open(ws / "tunnel_host.txt").read().strip()
     seeds = [(11, 0), (12, 160), (13, 320), (14, 480)]
     seed, off = seeds[worker_idx]
-    r = train_and_submit.remote(spec, worker_idx, seed, off, tunnel)
+    kf = pathlib.Path(keyfile_path).read_text() if keyfile_path else None
+    r = train_and_submit.remote(spec, worker_idx, seed, off, tunnel, keyfile_json=kf)
     (ws / f"worker{worker_idx}_result.json").write_text(j.dumps(r))
     print(j.dumps({k: r[k] for k in ("worker_idx", "accepted", "verified_rate", "factors_sha256")}))

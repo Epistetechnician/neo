@@ -88,25 +88,62 @@ def train_and_submit(spec: dict, worker_idx: int, seed: int, shard_offset: int,
         q_base.append(torch.tensor(qb[li], device=device, dtype=torch.float32))
 
     problems = load_gsm8k_problems()
-    # Merge-aware Dr. GRPO RLVR: epoch-shared frozen orthonormal LoRA-A projected
-    # into null(Q) so all workers train B in a common subspace (zero cross-term
+    # Merge-aware Dr. GRPO RLVR: deterministic data-driven SVD shared frozen LoRA-A
+    # derived from 32 disjoint GSM8K calibration prompts projected into null(Q), so
+    # all workers train B in the exact same high-energy task subspace (zero cross-term
     # merge interference, exact nullspace invariance during every gradient step).
     shard = problems[shard_offset : shard_offset + 160]
-    shared_gen = torch.Generator(device=device).manual_seed(int(spec["epoch_id"]) * 1009 + 42)
-    lora_rank, lr = 8, 1.5e-3
+    calib = problems[640:672]
+    lora_rank, lr = 32, 1.5e-3
+    calib_acts = [[] for _ in range(n_layers)]
+    calib_hooks = []
+
+    def make_calib_hook(li):
+        def _hook(_mod, inp, _out):
+            x = inp[0].detach().float()[:, -16:, :].reshape(-1, d_in)
+            calib_acts[li].append(x)
+        return _hook
+
+    for li, dp in enumerate(down_projs):
+        calib_hooks.append(dp.register_forward_hook(make_calib_hook(li)))
+    with torch.no_grad():
+        for c_start in range(0, len(calib), 8):
+            c_prompts = [x["prompt"] for x in calib[c_start : c_start + 8]]
+            c_enc = tokenizer(c_prompts, return_tensors="pt", padding=True,
+                              truncation=True, max_length=256).to(device)
+            model(**c_enc)
+    for ch in calib_hooks:
+        ch.remove()
+
     lora_a, lora_b = [], []
+    svd_energy_l0 = 0.0
     for li in range(n_layers):
-        a_raw = torch.randn((d_in, lora_rank), device=device, dtype=torch.float32,
-                            generator=shared_gen)
+        x_cat = torch.cat(calib_acts[li], dim=0)[:512]
         q = q_base[li]
-        a_raw = a_raw - q @ (q.T @ a_raw)
-        a_orth, _ = torch.linalg.qr(a_raw)
-        a = (0.5 * a_orth[:, :lora_rank].T).contiguous()
+        x_null = x_cat - (x_cat @ q) @ q.T
+        gram = (x_null @ x_null.T).to("cpu", dtype=torch.float64)
+        evals, evecs = torch.linalg.eigh(gram)
+        if li == 0:
+            tot = float(evals.clamp(min=0.0).sum().item()) + 1e-12
+            svd_energy_l0 = float(evals[-lora_rank:].clamp(min=0.0).sum().item()) / tot
+        u_top = evecs[:, -lora_rank:].flip(dims=[1]).to(device=device, dtype=torch.float32)
+        v_raw = x_null.T @ u_top
+        v_raw = v_raw - q @ (q.T @ v_raw)
+        a_orth, _ = torch.linalg.qr(v_raw)
+        a_cols = a_orth[:, :lora_rank]
+        max_idx = a_cols.abs().argmax(dim=0)
+        signs = torch.sign(a_cols[max_idx, torch.arange(lora_rank, device=device)])
+        signs = torch.where(signs == 0, torch.ones_like(signs), signs)
+        a_cols = a_cols * signs.unsqueeze(0)
+        a = (0.25 * a_cols.T).contiguous()
         b = torch.zeros((d_out, lora_rank), device=device, dtype=torch.float32)
         a.requires_grad_(False)
         b.requires_grad_(True)
         lora_a.append(a)
         lora_b.append(b)
+    calib_acts.clear()
+    print(f"[w{worker_idx}] SVD shared-A ready (rank={lora_rank}, l0_energy={svd_energy_l0:.3f})",
+          flush=True)
 
     handles = []
 

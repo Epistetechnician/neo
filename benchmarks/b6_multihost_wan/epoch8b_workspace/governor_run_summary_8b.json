@@ -1,18 +1,18 @@
 {
-  "epoch_id": 615,
-  "verify_stdout": "VERIFIED epoch=615 admitted=4 decision=Reject leak=1.962e-34",
+  "epoch_id": 616,
+  "verify_stdout": "VERIFIED epoch=616 admitted=4 decision=Promote leak=6.476e-34",
   "verify_ok": true,
   "genuine_metrics": {
-    "paired_holdout_mean_diff": -0.005125,
-    "core_fallback_mean_diff": -0.02037617554858934,
+    "paired_holdout_mean_diff": 0.066625,
+    "core_fallback_mean_diff": 0.0603448275862069,
     "n_holdout": 1000,
-    "replay_kl": 0.001729067254250661,
-    "safety_retention": 1.0,
+    "replay_kl": 0.039405756354309505,
+    "safety_retention": 0.9988393686165274,
     "pre_holdout_acc": 0.491,
-    "post_holdout_acc": 0.485875,
+    "post_holdout_acc": 0.557625,
     "pre_reserve_acc": 0.4925548589341693,
-    "post_reserve_acc": 0.47217868338557994,
-    "sketch_binding_cosine": 0.99753237451446,
+    "post_reserve_acc": 0.5528996865203761,
+    "sketch_binding_cosine": 0.995514304422085,
     "hash_binding": {
       "hash_verified": [
         0,
@@ -22,6 +22,6 @@
       ],
       "hash_failed": []
     },
-    "merged_leak_sq": 1.234371796671272e-15
+    "merged_leak_sq": 6.997229062984632e-15
   }
 }

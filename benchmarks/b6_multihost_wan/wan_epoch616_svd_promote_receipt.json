@@ -1,0 +1,40 @@
+{
+ "epoch_id": 616,
+ "verdict": "VERIFIED epoch=616 admitted=4 decision=Promote leak=6.476e-34",
+ "decision": "Promote",
+ "claim_ceiling": "L2 / L3-Partial (Single-Owner WAN) — first genuine 4/4 real-weight Qwen3-8B-Base WAN Promote; independent multi-owner L3 still requires an external operator",
+ "design": "deterministic data-driven SVD shared frozen orthonormal nullspace LoRA-A (rank=32, derived from 32 disjoint GSM8K calibration prompts problems[640:672] projected into null(Q), l0_energy=0.907, bit-identical lora_a_sha=4bf66a4f0fc26bca across all 4 H100 containers), train B only at lr=1.5e-3, single pass (640 rollouts/worker), Frobenius cap 0.35, fixed 4-worker hash-verified governor (k=8, n=1000)",
+ "admitted_tcp_count": 4,
+ "lora_a_sha": "4bf66a4f0fc26bca",
+ "svd_l0_energy_frac": 0.907,
+ "hash_verified": [0, 1, 2, 3],
+ "hash_failed": [],
+ "sketch_binding_cosine": 0.995514304422085,
+ "merged_leak_sq": 6.997229062984632e-15,
+ "post_merge_orth_leak_sq": 6.476e-34,
+ "pre_holdout_acc": 0.491,
+ "post_holdout_acc": 0.557625,
+ "paired_holdout_mean_diff": 0.066625,
+ "pre_reserve_acc": 0.4925548589341693,
+ "post_reserve_acc": 0.5528996865203761,
+ "core_fallback_mean_diff": 0.0603448275862069,
+ "eb_mdl_lcb": 0.02464700665220043,
+ "core_fallback_lcb": 0.014139950244255406,
+ "matched_progress_replay_kl": 0.039405756354309505,
+ "discriminant_safety_retention_margin_aware": 0.9988393686165274,
+ "raw_argmax_agreement": 0.9796495195025439,
+ "margin_coverage": 0.8117580553985303,
+ "wiregate_candidate_drift": 1.0,
+ "worker_verified_rates": [0.5125, 0.54375, 0.5578125, 0.6171875],
+ "modal_apps": {
+  "coordinator": "ap-gWQ0SvwWUyvft0ZXF4ewsi",
+  "workers": [
+   "ap-gSbPPDiYE8GcWnxMET9t7n",
+   "ap-hDWMJ4lZITlTwKJZ5WWebs",
+   "ap-zTxzH4yu3Snou3ljofvS6A",
+   "ap-R9upuaJPRLWFQniYoZRGqv"
+  ],
+  "governor": "ap-U9iPpU8Jn5SxeELfMK7BQ8"
+ },
+ "significance": "Resolves the merge-interference bottleneck identified in Epochs 614-615: replacing random frozen A (0.06% energy, -0.51pp holdout) with top-32 SVD of disjoint GSM8K activations inside null(Q) (90.7% energy) eliminated cross-term merge interference while preserving exact nullspace invariance, clearing all 5 non-compensating promotion axes simultaneously."
+}

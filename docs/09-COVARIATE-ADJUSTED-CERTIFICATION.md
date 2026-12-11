@@ -1,8 +1,8 @@
-# 09 · Covariate-Adjusted Anytime-Valid Certification, Margin-Aware Safety, & the Real-Weight 8B WAN Campaign (Epochs 607–614)
+# 09 · Covariate-Adjusted Anytime-Valid Certification, Margin-Aware Safety, & the Real-Weight 8B WAN Campaign (Epochs 607–616)
 
 > **Evidence Ceiling:** `L2 / L3-Partial (Single-Owner WAN)` — Every metric, commit SHA, receipt file, and on-chain transaction cited in this report corresponds to an executed real-weight run on `Qwen/Qwen3-8B-Base` (all 36 `mlp.down_proj` layers, `1.81B` adapted parameters) across Modal H100 workers and a public-internet TLS coordinator, offline-verified by the Rust `neo_node` / `neo_verify` TCB.
 >
-> **Explicit Non-Claim:** **No real-weight WAN epoch in the 607–614 campaign achieved a certified `Promote`.** Every epoch in this campaign terminated in `VERIFIED ... decision=Reject` under Neo's fail-closed 5-axis promotion gate. (Neo's earlier centralized-eval `KG-4` milestone at `benchmarks/b5_kg4_rlvr/modal_qwen3_8b_rlvr_kg4_receipt.json` achieved `decision=Promote`; the WAN campaign deliberately refused to weaken thresholds, cherry-pick re-measurements, or claim a WAN `Promote` that the gate did not certify.) Genuine multi-owner `L3` (an independent human operator running their own hardware and keys) also remains open.
+> **Campaign Outcome & Honest Scope:** Epochs 607–615 all terminated in `VERIFIED ... decision=Reject` under Neo's fail-closed 5-axis promotion gate, producing the seven falsifications in §8. **Epoch 616** (`wan_epoch616_svd_promote_receipt.json`) resolved the merge-interference bottleneck via **deterministic data-driven SVD shared frozen nullspace LoRA-$A$** (`rank=32`, `90.7%` energy inside $\text{null}(Q)$, bit-identical `lora_a_sha = 4bf66a4f0fc26bca` across all 4 independent H100 containers) and achieved Neo's **first genuine 4/4 real-weight 8B WAN `Promote`** (`VERIFIED epoch=616 admitted=4 decision=Promote leak=6.476e-34`; holdout `49.10% → 55.76%` / `EB LCB = +0.0246 > 0.02`, reserve `49.26% → 55.29%` / `core LCB = +0.0141 > 0.0`, `KL = 0.0394 <= 0.05`, margin-aware safety `0.9988 >= 0.99`, WireGate `1.0 >= 0.85`, all 4 workers hash-verified, `sketch_binding_cosine = 0.9955`). Genuine multi-owner `L3` (an independent human operator running their own hardware and keys) remains open.
 
 ---
 
@@ -192,6 +192,7 @@ Retained verbatim per repository rules (`AGENTS.md`):
 | 5 | Doubling basis rank (`128 → 256`) fixes `~1–2%` anchor argmax flips via reduced compounding leak | 613a | Raw safety `0.9819` vs `0.9883` at rank-128 (no dose-response) | **Falsified** (exposed knife-edge argmax artifact) | `wan_epoch613_rank256_falsification_receipt.json` |
 | 6 | Amplifying local training (`lr 2e-3 → 3e-3`, 2× passes) pushes merged effect past certifiability floor | 614 | Per-worker rates `0.46–0.65`, but merged `EB LCB = -0.0137`, `core LCB = -0.0376` | **Falsified** (isolated merge interference) | `wan_epoch614_amplification_negative_receipt.json` |
 | 7 | Random epoch-shared frozen orthonormal nullspace LoRA-$A$ (train $B$ only) eliminates merge interference and lifts holdout | 615 | All 4/4 workers hash-verified, `sketch_binding_cosine = 0.9975`, `KL = 0.00173`, **raw argmax `0.9932`**, margin-aware safety `1.0000`, but holdout `-0.51pp` (`EB LCB = -0.0424`) | **Falsified** (random rank-8 $A$ in $d_{\text{in}}=12288$ lacks task expressivity; needs data-driven/SVD shared $A$) | `wan_epoch615_shared_a_receipt.json` |
+| 8 | **Data-driven SVD shared frozen nullspace LoRA-$A$** (`rank=32` top singular vectors of 32 disjoint GSM8K calibration prompts inside $\text{null}(Q)$, `l0_energy=0.907`, train $B$ only) eliminates merge interference AND restores expressivity | **616** | **4/4 workers admitted & hash-verified**, bit-identical `lora_a_sha = 4bf66a4f0fc26bca`, `sketch_binding_cosine = 0.9955`, holdout **`49.10% → 55.76%` (`+6.66pp`, `EB LCB = +0.0246 > 0.02`)**, reserve **`49.26% → 55.29%` (`+6.03pp`, `core LCB = +0.0141 > 0.0`)**, `KL = 0.0394 <= 0.05`, margin-aware safety **`0.9988 >= 0.99`**, `leak² = 6.476e-34` | **Confirmed — First Genuine 4/4 Real-Weight 8B WAN `Promote`** | `wan_epoch616_svd_promote_receipt.json` |
 
 ---
 
@@ -206,7 +207,8 @@ Full line-item attribution is maintained in [`docs/spend-ledger.md`](spend-ledge
 | B6 Epochs 607–609 | First 8B WAN epoch + settlement, KG-4 positive lift, power/continuous tests, RPi5 key-separation | `~$29.15` (`+$26.10`) |
 | B6 Epoch 608d (Covariate-adjusted cert) | Per-item score capture & reserve evals on H100 | `~$43.15` (`+$14.00`) |
 | B6 Epochs 610–614 | Cap negative, safety basis, rank-256 falsification, margin-aware re-evals, amplification negative | `~$145.15` (`+$102.00`) |
-| B6 Epoch 615 | Harness audit fixes + 4/4 shared frozen orthonormal nullspace LoRA-$A$ (`k=8`, `n=1000`) | `~$148.95` (`+$3.80`) |
+| B6 Epoch 615 | Harness audit fixes + 4/4 random shared frozen orthonormal nullspace LoRA-$A$ (`k=8`, `n=1000`, `Reject`) | `~$148.95` (`+$3.80`) |
+| **B6 Epoch 616** | **4/4 deterministic data-driven SVD shared frozen nullspace LoRA-$A$ (`rank=32`, `k=8`, `n=1000`, `Promote`)** | **`~$152.75`** (`+$3.80`) |
 
 All Modal apps were verified stopped at campaign close.
 
@@ -214,8 +216,7 @@ All Modal apps were verified stopped at campaign close.
 
 ## 10. Open Research Agenda (Next Phase)
 
-With statistical certification (`evaluate_eb_mdl_covariate_adjusted`), geometric safety protection (safety-augmented $Q$), safety metrology (margin-aware retention), WAN PQ/TLS transport, and on-chain settlement all validated and banked, three concrete problems remain:
+With statistical certification (`evaluate_eb_mdl_covariate_adjusted`), geometric safety protection (safety-augmented $Q$), safety metrology (margin-aware retention), **merge-aware distributed RLVR (data-driven SVD shared frozen nullspace LoRA-$A$, solved in Epoch 616)**, WAN PQ/TLS transport, and on-chain settlement all validated and banked, two concrete problems remain:
 
-1. **Merge-Aware Distributed RLVR (Primary Technical Bottleneck):** Eliminate destructive interference between independently trained worker LoRA deltas. Candidate mechanisms: (a) **shared LoRA-$A$ initialization / frozen-$A$ consensus** so workers optimize in a common low-rank subspace; (b) **task-vector orthogonalization / TIES-style sign-consensus merging** inside the nullspace; (c) **proximal / consensus-anchored inner regularization** (GT-PD-L / FedProx-style tether to the epoch anchor); and (d) fixing the 3-line governor harness bug (§7) so all 4 workers' dense deltas are merged and hash-bound end-to-end.
-2. **Full-Delta Geometric Soundness:** Currently `ZkNullSpaceWireGateProof` + full-matrix Freivalds certifies the compact `16×64` last-layer sketch while the full 36-layer `7.2 GB` delta is `SHA-256` hash-bound. Extending random-projection Freivalds commitments across all 36 layers closes this soundness gap.
-3. **Genuine Multi-Owner `L3`:** Hand `replication/worker_box/join_epoch.sh` (already rehearsed machine-to-machine in Epoch 609) to an independent external operator running their own hardware and PQ keys.
+1. **Full-Delta Geometric Soundness:** Currently `ZkNullSpaceWireGateProof` + full-matrix Freivalds certifies the compact `16×64` last-layer sketch while the full 36-layer `7.2 GB` delta is `SHA-256` hash-bound. Extending random-projection Freivalds commitments across all 36 layers closes this soundness gap.
+2. **Genuine Multi-Owner `L3`:** Hand `replication/worker_box/join_epoch.sh` (already rehearsed machine-to-machine in Epoch 609) to an independent external operator running their own hardware and PQ keys.

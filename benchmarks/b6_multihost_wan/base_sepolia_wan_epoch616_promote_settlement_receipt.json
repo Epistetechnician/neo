@@ -1,0 +1,30 @@
+{
+  "network": "base-sepolia",
+  "chain_id": 84532,
+  "contract": "NeoCommonsEscrowV2",
+  "escrow_v2_address": "0x103C3D4BC8690B7D11C55ecBa28894995cc2aCd8",
+  "proposer_eoa": "0x07C74b97916D59509e709A2beB54bA7440D54Df7",
+  "challenger_eoa": "0xc4456296b8F4A44f2AD3469269Eb0ec52C94fAA8",
+  "epoch_id": 616,
+  "decision": "Promote",
+  "pool_wei": "1000000000000",
+  "propose_tx": "0x4737122b564f318f090d9dcb936a16e41b5cb30c1855a8a7e2873a0219ccc2fe",
+  "finalize_tx": "0x39ef707a8b6e2760ed2a1f7be2b1891cdbe3488b7cdefaf3c08e44f0724550ac",
+  "candidate_weights_root": "0xde159d3685bbe38f958595526778837449c96b7d9f9d61debf7467f3b2f4e351",
+  "bundle_digest": "0x667d7b5fe88d7fc857c5fb9c376abca05ecb7d549b53c81bace4b7ae5c87e6a5",
+  "freivalds_epoch_root": "0x67aebb18b764a7bd0ccd44e0989b8ca8c3015513c3d7b31e1ffa853ce862fb77",
+  "holdout_ledger_head": "0xace3051a745f8291cb7e3cfefa8905209366d6453c544cb924d781963f88c9de",
+  "payouts_bps": [
+    2842,
+    2306,
+    2657,
+    2195
+  ],
+  "epoch616_claimable_wei": {
+    "worker0_0x1001": "284200000000 [2.842e11]",
+    "worker1_0x1002": "230600000000 [2.306e11]",
+    "worker2_0x1003": "265700000000 [2.657e11]",
+    "worker3_0x1004": "219500000000 [2.195e11]"
+  },
+  "note": "First genuine 4/4 real-weight Qwen3-8B-Base WAN Promote (Epoch 616, SVD shared frozen nullspace LoRA-A) settled permissionlessly on Base Sepolia; challenge window expired undisputed; finalized by independent challenger EOA with exact 10000 bps wei conservation."
+}

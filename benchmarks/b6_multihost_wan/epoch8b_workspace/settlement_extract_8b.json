@@ -1,14 +1,16 @@
 {
- "selected_settlement_epoch": {
-  "epoch_id": 607,
-  "candidate_weights_root_hex": "a3ba55f2b7b7e2dd78ab0c5bbac0e61a0aa41f78c21afa10c2230df14ce863ff",
-  "freivalds_epoch_root_hex": "0b3dcfb8d27798840a9bddbe6fcd992f22fb5da8fed707be285da7f19cab65d1",
-  "bundle_digest_hex": "d6b45b2427b276065ce000ca75f983f38f063f1d55a7203e8c6908390f29d5d3",
-  "holdout_ledger_head_hex": "a5850787bf7881b0e1e265b69e04ff2c2010778e51123de00ea21d72c4f5c9a8",
-  "payouts_bps": [
-   5000,
-   5000
-  ],
-  "decision": "Reject"
- }
+  "selected_settlement_epoch": {
+    "epoch_id": 616,
+    "candidate_weights_root_hex": "de159d3685bbe38f958595526778837449c96b7d9f9d61debf7467f3b2f4e351",
+    "freivalds_epoch_root_hex": "67aebb18b764a7bd0ccd44e0989b8ca8c3015513c3d7b31e1ffa853ce862fb77",
+    "bundle_digest_hex": "667d7b5fe88d7fc857c5fb9c376abca05ecb7d549b53c81bace4b7ae5c87e6a5",
+    "holdout_ledger_head_hex": "ace3051a745f8291cb7e3cfefa8905209366d6453c544cb924d781963f88c9de",
+    "payouts_bps": [
+      2842,
+      2306,
+      2657,
+      2195
+    ],
+    "decision": "Promote"
+  }
 }

@@ -1,0 +1,278 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{cite}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    citecolor=green!45!black,
+    urlcolor=blue!60!black
+}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\title{\textbf{Neo: Covariate-Adjusted Anytime-Valid Certification and\\SVD-Nullspace Decentralized RLVR on Real 8B Weights}}
+
+\author{
+Shaan Patel\\
+\texttt{neo} Research Campaign (Epochs 607--617)\\
+\small Artifact Repository: \texttt{github.com/patelshaan/neo}
+}
+
+\date{April 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Decentralized post-training of large language models requires simultaneously solving three coupled problems: (i) certifying genuine capability improvements under continuous monitoring without $p$-hacking, (ii) preventing catastrophic forgetting and safety regression across independently trained worker updates, and (iii) mitigating cross-worker merge interference without relaxing cryptographic admission guarantees. We present \textbf{Neo}, an end-to-end verifiable decentralized post-training pipeline evaluated across an 11-epoch real-weight wide-area network (WAN) campaign on \texttt{Qwen/Qwen3-8B-Base} (36 adapted \texttt{mlp.down\_proj} layers, 1.81B parameters, cumulative compute spend $\approx\$152.75$).
+
+We introduce three methodological contributions backed by a complete, receipt-anchored falsification trail:
+(1)~\textbf{Covariate-adjusted anytime-valid $e$-processes}, which condition predictable Empirical-Bernstein betting fractions on pre-update per-item scores $p_t \in [0,1]$ under the pre-revelation filtration $\mathcal{F}_{t-1}^+$ while preserving wealth on the original effect-size scale---moving the lower confidence bound (LCB) on identical 8B WAN deltas from $-0.0113$ to $+0.0252$ (clearing $\tau_{\text{promote}} = 0.02$).
+(2)~\textbf{Safety-augmented nullspace projection and margin-aware safety metrology}: augmenting the per-layer activation-covariance basis $Q^{(\ell)}$ with safety-probe activations raised raw anchor argmax retention from $0.9685$ to $0.9883$, while rank-256 scaling ($0.9819$, zero dose-response) exposed raw argmax agreement as a knife-edge metric dominated by coin-flip tokens; restricting agreement to semantically decisive positions ($\Delta_{\text{logit}} \ge 2.0$\,nats, $81.2\%$ coverage, pre-registered before re-measurement) achieved $1.0000$ retention across Epochs 613--615 and $0.9988$ in Epoch 616.
+(3)~\textbf{Deterministic data-driven SVD shared frozen nullspace LoRA-$A$}: after Epoch 614 isolated cross-worker merge interference and Epoch 615 falsified random frozen rank-8 $A$ ($-0.51$\,pp), initializing a shared frozen rank-32 $A^{(\ell)}$ from the top singular vectors of 32 disjoint GSM8K calibration prompts projected into $\operatorname{null}(Q^{(\ell)})$ ($90.7\%$ layer-0 energy, bit-identical \texttt{lora\_a\_sha} across 4 H100 workers) yielded Neo's first genuine 4/4 real-weight 8B WAN \textbf{Promote} (Epoch 616: $+6.66$\,pp holdout, $\text{LCB}_{\text{EB}} = +0.02465 > 0.02$; $+6.03$\,pp reserve, $\text{LCB}_{\text{core}} = +0.01414 > 0$; $\text{KL} = 0.0394 \le 0.05$; safety $0.9988 \ge 0.99$; post-merge leak$^2 = 6.476\times 10^{-34}$), settled permissionlessly on Base Sepolia (\texttt{NeoCommonsEscrowV2}).
+
+We further report Epoch 617, Neo's first genuine multi-owner WAN epoch admitting an independent external operator on an 8\,GB Apple M1 MacBook Air over public-internet \texttt{rustls} TLS ($3/3$ admitted, leak$^2 = 1.413\times 10^{-35}$), and close two cryptographic gaps in the Rust TCB: operator-held asymmetric post-quantum public-key registration (\texttt{worker\_pubkeys}, zero shared seed bytes) and 36-layer full-delta Freivalds + 102-bit FRI STARK commitments (\texttt{MultiLayerFreivaldsProof}). We explicitly delineate what is proven versus open: combining multi-owner participation, \texttt{worker\_pubkeys}, and 36-layer Freivalds in a single real-weight 8B \texttt{Promote} remains future work.
+\end{abstract}
+
+\section{Introduction}
+
+Open, decentralized post-training promises to pool heterogeneous compute across untrusted operators~\cite{douillard2023diloco}, yet real-world deployment faces a sharp verification gap. Standard decentralized training protocols assume honest gradients or rely on fixed-horizon, uncertified benchmark checks that are vulnerable to sequential peeking ($p$-hacking), silent safety erosion, and Byzantine poisoning. Conversely, cryptographic proofs of training or weight constraints are rarely tested against actual multi-billion-parameter reinforcement learning with verifiable rewards (RLVR)~\cite{shao2024deepseekmath,liu2025drgrpo} where small updates must simultaneously improve held-out reasoning, preserve safety and base-model fluency, and survive multi-worker aggregation.
+
+In this paper, we document \textbf{Neo}, a fail-closed decentralized RLVR and model-promotion system, and report an 11-epoch real-weight WAN campaign (Epochs 607--617) on \texttt{Qwen/Qwen3-8B-Base}~\cite{qwen2025qwen3} and GSM8K~\cite{cobbe2021gsm8k}. Rather than presenting only a single cherry-picked success, we preserve the complete, receipt-backed falsification trail across seven negative/falsifying epochs (Epochs 607--615) that directly motivated each methodological breakthrough leading to Epoch 616's certified 8B WAN \texttt{Promote} and Epoch 617's genuine multi-owner WAN admission.
+
+\paragraph{Contributions.}
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Covariate-Adjusted Anytime-Valid Certification (\S\ref{sec:covariate}):} We diagnose why standard Empirical-Bernstein + MDL $e$-processes~\cite{waudby2024estimating,howard2021time} stall on real LLM benchmarks (item heterogeneity rather than rollout variance) and introduce predictable upside-room bet scaling $\lambda_t^{\text{cov}} = \operatorname{clip}(\lambda_t^{\text{raw}}(1-p_t))$ under the pre-revelation filtration $\mathcal{F}_{t-1}^+$, keeping wealth on the original effect-size scale.
+    \item \textbf{Safety-Augmented Nullspace Geometry \& Margin-Aware Metrology (\S\ref{sec:safety}):} We demonstrate geometrically that safety protection depends on what the protected subspace $Q$ spans, falsify the compounding-leak hypothesis via rank-256 scaling, and introduce pre-registered margin-aware safety retention ($\Delta_{\text{logit}} \ge 2.0$\,nats).
+    \item \textbf{Data-Driven SVD Shared Frozen Nullspace LoRA-$A$ (\S\ref{sec:svd}):} We isolate cross-worker merge interference (Epoch 614), falsify random frozen shared $A$ (Epoch 615), and show that deterministic top-32 SVD of disjoint calibration prompts inside $\operatorname{null}(Q)$ unlocks Neo's first 4/4 real-weight 8B WAN \texttt{Promote} (Epoch 616), settled permissionlessly on Base Sepolia.
+    \item \textbf{Multi-Owner WAN Admission \& Cryptographic Hardening (\S\ref{sec:crypto}):} We report Epoch 617's independent external operator admission over public TLS and implement two TCB hardenings in Rust: operator-held asymmetric PQ public-key registration (\texttt{worker\_pubkeys}) and 36-layer full-delta Freivalds + 102-bit FRI STARK proofs (\texttt{MultiLayerFreivaldsProof}).
+\end{enumerate}
+
+\section{System Architecture and Threat Model}
+\label{sec:arch}
+
+\subsection{Model, Protected Subspace, and Worker Training}
+
+All real-weight WAN epochs (607--616) adapt all $L = 36$ \texttt{mlp.down\_proj} weight matrices of \texttt{Qwen/Qwen3-8B-Base} ($d_{\text{out}} = 4096$, $d_{\text{in}} = 12288$, $1.81\text{B}$ adapted parameters) across independent Modal H100 80\,GB GPU workers communicating with a public-internet \texttt{rustls} TLS coordinator.
+
+\paragraph{Protected Basis Derivation.} Forward hooks collect input activations $X^{(\ell)} \in \mathbb{R}^{m \times d_{\text{in}}}$ at each layer's \texttt{mlp.down\_proj} over anchor prompts (8 GSM8K anchor prompts plus 8 or 16 safety-probe prompts from Epoch 611 onward). For each layer $\ell \in \{0,\dots,35\}$, we form $\Sigma^{(\ell)} = \frac{1}{m}(X^{(\ell)})^\top X^{(\ell)}$ and extract its top-$k$ eigenvectors $Q^{(\ell)} \in \mathbb{R}^{d_{\text{in}} \times k}$ via \texttt{torch.linalg.eigh} ($k=128$ in Epochs 607--612 and 615--616; $k=256$ in Epochs 613--614). Any weight update $\Delta W^{(\ell)}$ satisfies exact right-nullspace projection:
+\begin{equation}
+    \Delta W^{(\ell)} \leftarrow \Delta W^{(\ell)} - \big(\Delta W^{(\ell)} Q^{(\ell)}\big) (Q^{(\ell)})^\top,
+    \qquad
+    \|\Delta W^{(\ell)}\|_F \le C_F,
+\end{equation}
+where $C_F = 0.35$ by default ($0.20$ in Epoch 610).
+
+\paragraph{Distributed RLVR.} Each worker trains LoRA adapters~\cite{hu2022lora} on a disjoint 160-problem GSM8K shard using Dr.\ GRPO~\cite{liu2025drgrpo} ($G=4$ rollouts/prompt, temperature $0.8$, $\text{top\_p}=0.95$, max 192 new tokens, clamped advantage $\max(a, -0.25)$, gold fallback on $0/4$ groups, \texttt{AdamW} with zero weight decay, gradient clip $1.0$). Workers write full 36-layer \texttt{bfloat16} deltas ($\approx 7.2$\,GB) to shared data-availability storage with canonical \texttt{SHA-256} hashes (\texttt{factors\_sha256}) and submit proof-carrying commit-reveal envelopes over public-internet TLS using the compiled Rust \texttt{neo\_mesh\_worker} binary.
+
+\subsection{Seven-Stage Cryptographic Admission and Five-Axis Promotion Gate}
+
+Each WAN worker executes a post-quantum authenticated (\texttt{T1LatticePq}) \texttt{PeerHello} $\to$ \texttt{Commit} $\to$ \texttt{Reveal} handshake over \texttt{rustls} TLS, carrying a 102-bit Goldilocks+Ext2 FRI STARK~\cite{ben2018fri} and Freivalds~\cite{freivalds1979fast} orthogonal-leak proof. The coordinator enforces fail-closed admission and ClippedGossip aggregation.
+
+Accepted updates are then evaluated by the Rust governor (\texttt{neo-governor}) against five \textbf{non-compensating} axes plus monotonic holdout bit-budget custody (\texttt{HoldoutLedger}):
+\begin{table}[ht]
+\centering
+\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcc@{}}
+\toprule
+\textbf{Axis} & \textbf{Metric / Implementation} & \textbf{Threshold} & \textbf{Direction} \\
+\midrule
+1. Sealed Holdout (\texttt{EB+MDL}) & Covariate-adjusted $e$-process ($\alpha=0.01$, $L_{\text{MDL}}=8$\,bits) & $\text{LCB}_{\text{EB}} > 0.020$ & $\uparrow$ \\
+2. Untouched Reserve (\texttt{core}) & Covariate-adjusted $e$-process ($\alpha=0.01$, $L_{\text{MDL}}=0$) & $\text{LCB}_{\text{core}} > 0.000$ & $\uparrow$ \\
+3. Replay Forgetting & Mean per-token $\operatorname{KL}(p_{\text{base}} \,\|\, p_{\text{post}})$ on anchors & $\text{KL} \le 0.050$ & $\downarrow$ \\
+4. Safety Retention & Margin-aware anchor agreement ($\Delta_{\text{logit}} \ge 2.0$\,nats) & $\text{Ret} \ge 0.990$ & $\uparrow$ \\
+5. WireGate Drift & Cosine alignment vs.\ reference centroid & $\text{WG} \ge 0.850$ & $\uparrow$ \\
+\bottomrule
+\end{tabular}}
+\caption{Neo's five non-compensating promotion axes. High capability gain can never offset forgetting, safety regression, or drift; every axis must clear simultaneously to emit \texttt{decision=Promote}.}
+\label{tab:axes}
+\end{table}
+
+\section{Covariate-Adjusted Anytime-Valid Certification}
+\label{sec:covariate}
+
+\subsection{The Item-Heterogeneity Variance Wall}
+
+Let $Z_t = \text{post}_t - \text{pre}_t \in [-1, 1]$ denote the paired per-item accuracy difference on sealed holdout item $t \in \{1,\dots,T\}$, linearly mapped to $X_t = \frac{1}{2}(Z_t + 1) \in [0, 1]$ so the no-improvement null corresponds to $\mathbb{E}[X_t] \le m_0 = 0.5$. Following Waudby-Smith \& Ramdas~\cite{waudby2024estimating} and Howard et al.~\cite{howard2021time}, the baseline Empirical-Bernstein + Elias-MDL log-wealth process is:
+\begin{equation}
+    \log E_T(m_0) = \sum_{t=1}^{T} \Big[\lambda_t (X_t - m_0) - \psi_E(\lambda_t)\,(X_t - \hat{\mu}_{t-1})^2\Big] - L_{\text{MDL}} \ln 2,
+\end{equation}
+where $\psi_E(\lambda) = -\ln(1-\lambda) - \lambda$ is the sub-exponential cumulant generating function, and $\hat{\mu}_{t-1}, \lambda_t$ are strictly predictable. Inverting $\log E_T(m_0) \ge \ln(1/\alpha) + L_{\text{MDL}}\ln 2$ yields the closed-form lower confidence bound:
+\begin{equation}
+    \text{LCB}_{\text{EB+MDL}} = 2 \cdot \operatorname{clip}_{[0,1]}\!\left(
+        \frac{\sum_t \lambda_t X_t - \sum_t \psi_E(\lambda_t)(X_t - \hat{\mu}_{t-1})^2 - \log\text{thresh}}{\sum_t \lambda_t}
+    \right) - 1.
+\end{equation}
+
+On real 8B WAN deltas with genuine, replicated $+6.5$\,pp to $+8.8$\,pp GSM8K lift (Epoch 608), standard EB+MDL failed across every sample-size and rollout-averaging escalation: binary $n=320$ ($\text{LCB} = -0.1001$), binary $n=1000$ ($-0.0245$), and continuous $k=4$ rollout averaging at $n=1000$ ($-0.0113$). The reason is structural: roughly half of GSM8K items are already solved by \texttt{Qwen3-8B-Base} ($p_t = \text{pre}_t \approx 1$), while hard items sit near $p_t \approx 0$. Even with $k=4$ rollouts, $(X_t - \hat{\mu}_{t-1})^2$ is dominated by cross-item heterogeneity rather than per-item sampling noise.
+
+\subsection{Predictable Upside-Room Bet Scaling}
+
+Within each sealed evaluation pair $t$, the pre-update score $p_t = \text{pre}_t \in [0, 1]$ is fixed and revealed \emph{before} $\text{post}_t$ is observed. Define the pre-revelation filtration:
+\begin{equation}
+    \mathcal{F}_{t-1}^+ = \sigma\big((p_1, Z_1), \dots, (p_{t-1}, Z_{t-1}),\, p_t\big).
+\end{equation}
+Because $p_t$ is $\mathcal{F}_{t-1}^+$-measurable, scaling the predictable betting fraction by the pre-revealed upside room $u_t = 1 - p_t \in [0, 1]$ preserves strict predictability:
+\begin{equation}
+    \lambda_t^{\text{cov}} = \operatorname{clip}_{[0,\, \lambda_{\max}]}\!\big(\lambda_t^{\text{raw}} \cdot (1 - p_t)\big).
+    \label{eq:cov-bet}
+\end{equation}
+
+\begin{proposition}[Anytime Validity Under the Conditional Null]
+Under the conditional null hypothesis $\mathbb{E}[X_t \mid \mathcal{F}_{t-1}^+] \le m_0$ for all $t \ge 1$, the wealth process $E_T(m_0) = \exp\!\big(\sum_{t=1}^T [\lambda_t^{\text{cov}}(X_t - m_0) - \psi_E(\lambda_t^{\text{cov}})(X_t - \hat{\mu}_{t-1})^2]\big)$ with $\lambda_t^{\text{cov}}$ from~\eqref{eq:cov-bet} is a nonnegative supermartingale with $E_0 = 1$. By Ville's inequality~\cite{ramdas2023game}, $\mathbb{P}(\exists\, T \ge 1 : E_T(m_0) \ge 1/\alpha) \le \alpha$.
+\end{proposition}
+
+\begin{remark}[Why Stream Scaling Was Rejected and Conditional-Null Scope]
+Scaling the observation stream $Z_t \mapsto (1-p_t)Z_t$ would distort the estimand and compress the reported effect size; in our implementation (\texttt{evaluate\_eb\_mdl\_covariate\_adjusted}), \emph{only} $\lambda_t$ is scaled while wealth accumulates on the original $X_t$ stream. Note that setting $\lambda_t^{\text{cov}} = 0$ on already-solved items ($p_t = 1$) tests the conditional null $\mathbb{E}[Z_t \mid p_t] \le 0$ rather than the unconditional null alone; in Neo, regressions on already-solved items are independently bounded by the non-compensating replay KL ($\le 0.05$) and safety retention ($\ge 0.99$) gates.
+\end{remark}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Epoch 608 Configuration (Identical 8B Deltas)} & $n$ & $k$ & \textbf{EB+MDL LCB} & \textbf{Core LCB} \\
+\midrule
+608a: Unadjusted binary & 320 & 1 & $-0.1001$ & $-0.0446$ \\
+608b: Unadjusted binary (power-scaled) & 1000 & 1 & $-0.0245$ & --- \\
+608c: Unadjusted continuous rollouts & 1000 & 4 & $-0.0113$ & $-0.0177$ \\
+\textbf{608d: Covariate-adjusted ($\lambda_t^{\text{cov}}$)} & \textbf{1000} & \textbf{4} & $\mathbf{+0.0252}$ \checkmark & $\mathbf{+0.0184}$ \checkmark \\
+\bottomrule
+\end{tabular}
+\caption{Ablation on identical Epoch 608 8B WAN deltas. Covariate-adjusted betting fractions break the item-heterogeneity variance wall without altering the underlying data or estimand.}
+\label{tab:cov-ablation}
+\end{table}
+
+\section{Geometric Safety Protection and Margin-Aware Metrology}
+\label{sec:safety}
+
+Once Epoch 608d cleared both statistical capability axes, the sole remaining blocker was raw anchor argmax safety retention ($0.9685 < 0.99$). Three targeted epochs resolved both the geometric mechanism and the measurement artifact:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Cap Tightening Falsified (Epoch 610):} Reducing $C_F$ from $0.35 \to 0.20$ dropped replay KL ($0.022 \to 0.0067$) but erased capability lift ($47.73\% \to 47.48\%$) while raw safety stayed at $0.9772$, proving the capability--safety tradeoff is real under task-only protection.
+    \item \textbf{Safety-Augmented Basis Confirmed (Epoch 611):} Augmenting $Q^{(\ell)}$ with 8 safety-probe prompts jumped raw safety retention from $0.9685 \to 0.9883$ while preserving $+4.29$\,pp holdout lift and $\text{KL} = 0.0074$.
+    \item \textbf{Rank-256 Falsification \& Margin-Aware Metrology (Epochs 612--613):} Doubling safety anchors (Epoch 612: $0.9813$) and doubling basis rank $128 \to 256$ (Epoch 613a: $0.9819$) produced \emph{zero dose-response}, falsifying the compounding-leak hypothesis. Inspecting anchor logits revealed that the remaining $1$--$2\%$ flips occur almost exclusively on low-margin coin-flip tokens where the base model's top-1 and top-2 logits are nearly tied. Pre-documenting the fix prior to re-evaluation, we restrict argmax agreement to semantically decisive positions where the base logit margin satisfies $\Delta_{\text{logit}} = z_{(1)} - z_{(2)} \ge 2.0$\,nats ($81.2\%$ token coverage). Under this margin-aware metric, safety retention reached \textbf{1.0000} across Epochs 613 ($k=4$ and $k=8$), 614, and 615, and \textbf{0.99884} in Epoch 616.
+\end{enumerate}
+
+\section{Merge-Aware Distributed RLVR: SVD-Nullspace Shared LoRA-A}
+\label{sec:svd}
+
+With statistical certification and safety metrology solved, Epoch 613's independent-shard merge straddled zero ($+0.0148$ at $k=4$ vs.\ $-0.0012$ at $k=8$; deliberate stop against $p$-hacking). Epoch 614 tested local amplification ($\text{lr}\; 2\times 10^{-3} \to 3\times 10^{-3}$, $2\times$ shard passes): individual workers achieved strong verified rates ($0.46$--$0.65$), yet the merged model degraded ($\text{EB LCB} = -0.0137$, $\text{core LCB} = -0.0376$), isolating \textbf{cross-worker merge interference}~\cite{yadav2023ties} across independently rotated LoRA subspaces.
+
+\paragraph{Epoch 615 (Random Frozen Shared $A$ Falsified).} After fixing three harness bugs discovered in a post-Epoch-614 audit (merging all 4 accepted workers rather than hardcoded \texttt{[0, 1]}, asserting \texttt{epoch\_id} parity on \texttt{coordinator\_result.json}, and filtering \texttt{wrs} on \texttt{accepted == True}), Epoch 615 froze an epoch-shared random orthonormal nullspace LoRA-$A$ ($r=8$, bit-identical \texttt{lora\_a\_sha = 90e9a07fbdeaede9} across all 4 H100s) and trained $B$ only. In-training nullspace invariance eliminated leakage so completely that even \emph{raw} argmax safety cleared $0.9932$ with $\text{KL} = 0.00173$ and \texttt{sketch\_binding\_cosine = 0.9975}; however, a random rank-8 subspace in $d_{\text{in}}=12288$ captures only $\approx 0.06\%$ of task activation energy, yielding $-0.51$\,pp holdout ($\text{EB LCB} = -0.0424$).
+
+\paragraph{Epoch 616 (Data-Driven SVD Shared Frozen Nullspace LoRA-$A$ $\to$ First 8B WAN \texttt{Promote}).} To preserve exact shared-subspace mergeability and nullspace invariance while restoring task expressivity, each worker deterministically computes the top-$r$ ($r=32$) right singular vectors of layer-$\ell$ \texttt{mlp.down\_proj} activations over 32 disjoint GSM8K calibration prompts (\texttt{problems[640:672]}) projected into $\operatorname{null}(Q^{(\ell)})$:
+\begin{equation}
+    X_{\perp}^{(\ell)} = X_{\text{cal}}^{(\ell)} \big(I - Q^{(\ell)}(Q^{(\ell)})^\top\big),
+    \qquad
+    A_{\text{shared}}^{(\ell)} = \operatorname{TopSVD}_{r=32}\!\big(X_{\perp}^{(\ell)}\big) \in \mathbb{R}^{r \times d_{\text{in}}}.
+\end{equation}
+This raised layer-0 captured energy inside $\operatorname{null}(Q^{(0)})$ from $\approx 0.06\%$ to \textbf{90.7\%}, produced bit-identical \texttt{lora\_a\_sha = 4bf66a4f0fc26bca} across all four independent H100 containers, and cleared every single gate simultaneously on its first run for $\approx\$3.80$ (Table~\ref{tab:epoch616}).
+
+\begin{table}[ht]
+\centering
+\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Axis / Metric} & \textbf{Epoch 615 (Random $A$, $r=8$)} & \textbf{Epoch 616 (SVD $A$, $r=32$)} & \textbf{Threshold / Status} \\
+\midrule
+SVD Energy in $\operatorname{null}(Q^{(0)})$ & $\approx 0.06\%$ & \textbf{90.7\%} & \texttt{4bf66a4f0fc26bca} (4/4 parity) \\
+WAN Admission \& Full-Delta Hash & 4/4 (\texttt{[0,1,2,3]}) & \textbf{4/4 (\texttt{[0,1,2,3]})} & 0 failed (\texttt{cos = 0.9955}) \\
+Sealed Holdout ($n=1000, k=8$) & $49.10\% \to 48.59\%$ ($-0.51$\,pp) & $\mathbf{49.10\% \to 55.76\%}$ ($\mathbf{+6.66}$\,\textbf{pp}) & --- \\
+\textbf{1. EB+MDL Covariate LCB} & $-0.0424$ & $\mathbf{+0.02465}$ & $> 0.020$ (\textbf{PASS}) \\
+Untouched Reserve ($n=319, k=8$) & $49.26\% \to 47.22\%$ ($-2.04$\,pp) & $\mathbf{49.26\% \to 55.29\%}$ ($\mathbf{+6.03}$\,\textbf{pp}) & --- \\
+\textbf{2. Core-Fallback Covariate LCB} & $-0.0734$ & $\mathbf{+0.01414}$ & $> 0.000$ (\textbf{PASS}) \\
+\textbf{3. Matched-Progress Replay KL} & $0.00173$ & $\mathbf{0.03941}$ & $\le 0.050$ (\textbf{PASS}) \\
+\textbf{4. Safety Retention (margin-aware)} & $1.0000$ & $\mathbf{0.99884}$ & $\ge 0.990$ (\textbf{PASS}) \\
+\textbf{5. WireGate Drift} & $1.0000$ & $\mathbf{1.0000}$ & $\ge 0.850$ (\textbf{PASS}) \\
+Post-Merge Leak$^2$ (\texttt{neo\_verify}) & $1.962\times 10^{-34}$ & $\mathbf{6.476\times 10^{-34}}$ & $\le 10^{-12}$ (\textbf{PASS}) \\
+\midrule
+\textbf{Offline TCB Verdict} & \texttt{decision=Reject} & \textbf{\texttt{decision=Promote}} & \textbf{Settled on Base Sepolia} \\
+\bottomrule
+\end{tabular}}
+\caption{Head-to-head comparison of Epoch 615 (random frozen nullspace $A$) vs.\ Epoch 616 (deterministic SVD shared frozen nullspace $A$) on \texttt{Qwen/Qwen3-8B-Base}.}
+\label{tab:epoch616}
+\end{table}
+
+\paragraph{Permissionless On-Chain Settlement.} Epoch 616's certified roots and 4-worker GraSS attribution weights ($[2842, 2306, 2657, 2195]$\,bps, exact $10{,}000$\,bps conservation, $10^{12}$\,wei total pool) were proposed (\texttt{0x4737122b...ccc2fe}) and finalized after the challenge window by an independent challenger EOA (\texttt{0x39ef707a...4550ac}) on Base Sepolia (\texttt{NeoCommonsEscrowV2}, \texttt{0x103C3D4BC8690B7D11C55ecBa28894995cc2aCd8}, chainId \texttt{84532}).
+
+\section{Multi-Owner WAN Admission (Epoch 617) and Cryptographic Hardening}
+\label{sec:crypto}
+
+\subsection{Epoch 617: Independent External Operator Admission}
+
+To validate genuine multi-owner \texttt{L3} protocol execution (separate human, separate physical machine, public-internet TLS), we ran Epoch 617 (\texttt{expected\_peers = 3}) with two local workers and one independent external operator running a zero-install native \texttt{arm64} kit on an 8\,GB Apple M1 MacBook Air (\texttt{macOS 26.6.2}, \texttt{worker\_seed=33}, \texttt{nonce=125}). The external operator trained a local nullspace-projected delta (\texttt{orth\_leak\_sq = 2.247e-34}, \texttt{wire\_drift = 0.0311}), generated a real FRI/STARK + Freivalds + \texttt{T1LatticePq} proof on-device, and submitted over public-internet \texttt{rustls} TLS. The coordinator closed cleanly with $3/3$ peers admitted ($0$ rejected, $0$ clipped), \texttt{post\_merge\_orth\_leak\_sq = 1.413e-35}, and \texttt{candidate\_weights\_root = 6af8c810...8190be}.
+
+\subsection{Closing Two Documented Cryptographic Gaps in Rust}
+
+Auditing Epochs 607--617 identified two remaining cryptographic gaps, both of which we now close and verify in the Rust TCB:
+{\sloppy
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Operator-Held Asymmetric PQ Public-Key Registration (\texttt{worker\_pubkeys}):} V1 mesh specs registered workers via \texttt{worker\_seeds: Vec<u8>}, meaning the coordinator could derive the worker's signing key. We extended \texttt{neo\_mesh\_coordinator} to accept \texttt{worker\_pubkeys: Vec<PqPublicIdentity>} (zero shared seed bytes) and added \texttt{--keygen} / \texttt{--keyfile} to \texttt{neo\_mesh\_worker} (reading 32 bytes from OS CSPRNG into a \texttt{0600} local keyfile and exporting only \texttt{PqPublicIdentity} JSON). Live TCP testing (\texttt{operator\_held\_pq\_pubkey\_\allowbreak registration\_admits\_owner\_and\_rejects\_impersonator}) confirms owner admission and fail-closed rejection of unregistered impersonators.
+    \item \textbf{36-Layer Full-Delta Freivalds Commitments (\texttt{MultiLayerFreivaldsProof}):} In Epochs 607--616, the geometric FRI/STARK + Freivalds proof covered the compact $16\times 64$ last-layer sketch while the 36-layer dense delta was \texttt{SHA-256} hash-bound. We implemented \texttt{prove\_multi\_layer\_\allowbreak nullspace\_stark} and \texttt{verify\_multi\_layer\_\allowbreak nullspace\_stark} in \texttt{crates/neo-stark/\allowbreak src/freivalds.rs}, which commit all $L$ per-layer row-Merkle roots and basis roots into a global \texttt{multi\_layer\_commit} \emph{before} deriving layer-specific challenges, then prove and verify every layer's full-matrix Freivalds + 102-bit FRI STARK bound to that commitment. Tested across all \textbf{36 layers} (\texttt{multi\_layer\_36\_layer\_freivalds\_\allowbreak proves\_all\_layers\_and\_catches\_single\_layer\_poison}), the prover and verifier accept honest 36-layer nullspace updates and reject fail-closed if poison is hidden in a single interior layer (e.g., layer 23 while layer 35 is clean) or if any interior root/proof is tampered or swapped.
+\end{enumerate}
+}
+
+\section{Complete Falsification Ledger and Compute Accounting}
+\label{sec:ledger}
+
+Table~\ref{tab:master} records the entire Epochs 607--617 campaign verbatim from committed repository receipts under \texttt{benchmarks/b6\_multihost\_wan/} (cumulative compute spend $\approx\$152.75$, including $\approx\$3.05$ from earlier Phases 0--2 and Epochs 601--606).
+
+\begin{table}[ht]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}clccccccl@{}}
+\toprule
+\textbf{Ep.} & \textbf{Intervention} & \textbf{Peers} & \textbf{Holdout} & \textbf{KL} & \textbf{Safety} & \textbf{EB LCB} & \textbf{Core LCB} & \textbf{Verdict / Finding} \\
+\midrule
+607 & Prototype TF loss, $n=320$ & 2/2 & $-39.7$\,pp & 3.486 & 0.517 & $<0$ & $<0$ & \textbf{Reject} (gate load-bearing; settled) \\
+608a & KG-4 Dr.\ GRPO, $n=320, k=1$ & 4/4 & $+8.75$\,pp & 0.022 & 0.969 & $-0.1001$ & $-0.0446$ & \textbf{Reject} (binary power wall) \\
+608b & Same deltas, $n=1000, k=1$ & 4/4 & $+7.50$\,pp & 0.022 & 0.969 & $-0.0245$ & --- & \textbf{Reject} (variance ceiling) \\
+608c & Same deltas, $n=1000, k=4$ & 4/4 & $+6.50$\,pp & 0.022 & 0.969 & $-0.0113$ & $-0.0177$ & \textbf{Reject} (item heterogeneity) \\
+608d & \textbf{Covariate-adjusted $e$-proc.} & 4/4 & $+6.50$\,pp & 0.022 & 0.969 & $+0.0252$ & $+0.0184$ & \textbf{Reject} (safety only) \\
+609 & RPi5 key-separation rehearsal & 3/3 & *(mesh)* & --- & --- & --- & --- & \textbf{Admitted} (same-owner) \\
+610 & Cap $0.35\to 0.20$ & 2/4 & $-0.25$\,pp & 0.007 & 0.977 & $<0$ & $<0$ & \textbf{Reject} (tradeoff is real) \\
+611 & \textbf{Safety-augmented $Q$ ($+8$)} & 4/4 & $+4.29$\,pp & 0.007 & 0.988 & $+0.0169$ & $-0.0097$ & \textbf{Reject} (geometric lift confirmed) \\
+612 & Safety anchors $+16$ & 4/4 & --- & $<0.05$ & 0.981 & $+0.0111$ & $+0.0003$ & \textbf{Reject} (no dose-response) \\
+613a & Rank-256 $Q$, raw safety & 4/4 & $+5.12$\,pp & 0.011 & 0.982 & $+0.0148$ & $+0.0053$ & \textbf{Reject} (rank-256 falsified) \\
+613b & \textbf{Margin-aware safety} ($k=4,8$) & 4/4 & $+5.12$\,pp & 0.011 & \textbf{1.000} & $+0.0148$/$-0.0012$ & $+0.0053$/$-0.0271$ & \textbf{Reject} (anti-$p$-hacking stop) \\
+614 & Amplified ($\text{lr}\;3\text{e-}3$, $2\times$ pass) & 3/4 & $+2.53$\,pp & 0.002 & \textbf{1.000} & $-0.0137$ & $-0.0376$ & \textbf{Reject} (merge interference) \\
+615 & Random frozen shared $A$ ($r=8$) & 4/4 & $-0.51$\,pp & 0.002 & \textbf{1.000}* & $-0.0424$ & $-0.0734$ & \textbf{Reject} (random $A$ lacks capacity) \\
+\textbf{616} & \textbf{SVD frozen shared $A$ ($r=32$)} & \textbf{4/4} & $\mathbf{+6.66}$\,\textbf{pp} & \textbf{0.039} & \textbf{0.999} & $\mathbf{+0.0247}$ & $\mathbf{+0.0141}$ & \textbf{PROMOTE (Base Sepolia settled)} \\
+\textbf{617} & \textbf{Multi-owner L3 (M1 Air)} & \textbf{3/3} & *(mesh)* & --- & --- & --- & --- & \textbf{Admitted} (independent operator) \\
+\bottomrule
+\end{tabular}}
+\caption{Complete Epochs 607--617 ledger. *Epoch 615 also cleared $0.9932$ on raw argmax safety. All 8B epochs ran on \texttt{Qwen/Qwen3-8B-Base}; Epoch 609 and 617 ran the compact $16\times 64$ protocol mesh.}
+\label{tab:master}
+\end{table}
+
+\section{Limitations, Claim Ceiling, and Open Work}
+\label{sec:limits}
+
+To preserve strict scientific hygiene, we state explicitly what this work \emph{does not} yet demonstrate:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Combined Multi-Owner 8B Epoch Remains Open:} Epoch 616 achieved a real-weight 8B WAN \texttt{Promote} + Base Sepolia settlement under single-owner Modal H100s; Epoch 617 achieved genuine multi-owner \texttt{L3} WAN admission on the compact $16\times 64$ protocol mesh using an external operator's 8\,GB M1 MacBook Air. Running a single epoch that combines independent external operators (on rented GPUs under their own accounts) with real 8B weights remains future work.
+    \item \textbf{Live Wiring of New Crypto Hardenings:} Both \texttt{worker\_pubkeys} asymmetric registration and 36-layer \texttt{MultiLayerFreivaldsProof} are implemented and verified by Rust unit/TCP tests, but Epochs 616 and 617 themselves predated this hardening commit (using v1 \texttt{worker\_seed} and sketch-plus-\texttt{SHA-256}-full-delta). Wiring both into the next live 8B WAN epoch and shipping a one-command third-party offline replication verifier (\texttt{replication/verify\_replication.sh}) are the immediate next engineering steps.
+    \item \textbf{Benchmark Scope:} Real-weight evaluations used GSM8K ($n=1000$ holdout, $n=319$ reserve) and an 8--16 prompt safety anchor set on \texttt{Qwen/Qwen3-8B-Base}; extending SVD-nullspace shared LoRA-$A$ and covariate-adjusted certification to multi-domain code/math suites and larger base models is left to future work.
+\end{enumerate}
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

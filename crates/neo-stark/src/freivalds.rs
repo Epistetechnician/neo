@@ -486,6 +486,201 @@ pub fn verify_full_matrix_nullspace_stark(
     )
 }
 
+/// Per-layer matrix slice passed to [`prove_multi_layer_nullspace_stark`].
+#[derive(Clone, Copy, Debug)]
+pub struct LayerDeltaRef<'a> {
+    pub d_out: usize,
+    pub d_in: usize,
+    pub basis_rank_k: usize,
+    pub delta_row_major: &'a [i32],
+    pub q_row_major: &'a [i32],
+}
+
+/// Multi-layer Fiat-Shamir Freivalds + 102-bit FRI STARK proof covering all `L` adapted layers
+/// (e.g., all 36 `mlp.down_proj` layers of Qwen3-8B-Base).
+///
+/// Every layer's full row-Merkle root and basis root are committed into `multi_layer_commit`
+/// BEFORE any per-layer challenges are derived; each audited layer (all `L` layers in full-coverage
+/// mode) carries a `FreivaldsFullMatrixProof` bound to `layer_public_digest(multi_layer_commit, l)`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MultiLayerFreivaldsProof {
+    pub num_layers: usize,
+    pub layer_delta_roots: Vec<Digest32>,
+    pub layer_basis_roots: Vec<Digest32>,
+    pub aggregate_delta_root: Digest32,
+    pub aggregate_basis_root: Digest32,
+    pub multi_layer_commit: Digest32,
+    pub layer_proofs: Vec<(usize, FreivaldsFullMatrixProof)>,
+}
+
+fn merkle_root_digests(digests: &[Digest32]) -> Digest32 {
+    let padded = digests.len().next_power_of_two().max(2);
+    let mut leaves = Vec::with_capacity(padded);
+    leaves.extend_from_slice(digests);
+    let pad = hash_domain(b"neo.v2.freivalds.layer_pad", b"zero");
+    while leaves.len() < padded {
+        leaves.push(pad);
+    }
+    MerkleTree::from_leaves(leaves).root()
+}
+
+fn multi_layer_commit_digest(
+    public_digest: &Digest32,
+    num_layers: usize,
+    aggregate_delta_root: &Digest32,
+    aggregate_basis_root: &Digest32,
+) -> Digest32 {
+    let mut buf = Vec::with_capacity(32 + 8 + 64);
+    buf.extend_from_slice(public_digest);
+    buf.extend_from_slice(&(num_layers as u64).to_le_bytes());
+    buf.extend_from_slice(aggregate_delta_root);
+    buf.extend_from_slice(aggregate_basis_root);
+    hash_domain(b"neo.v2.freivalds.multi_layer_commit", &buf)
+}
+
+fn layer_public_digest(multi_layer_commit: &Digest32, layer_idx: usize) -> Digest32 {
+    let mut buf = Vec::with_capacity(32 + 8);
+    buf.extend_from_slice(multi_layer_commit);
+    buf.extend_from_slice(&(layer_idx as u64).to_le_bytes());
+    hash_domain(b"neo.v2.freivalds.layer_pub", &buf)
+}
+
+/// Commit to all `L` layers (`delta_merkle_root` + `basis_q_root` per layer) and prove every layer
+/// with a `FreivaldsFullMatrixProof` bound to the global `multi_layer_commit`.
+pub fn prove_multi_layer_nullspace_stark(
+    public_digest: Digest32,
+    layers: &[LayerDeltaRef<'_>],
+    wire_vals: &[i32],
+    max_layer_leak_sq: u32,
+    max_wire_sq: u32,
+    max_row_leak_sq: u64,
+) -> Result<MultiLayerFreivaldsProof, StarkError> {
+    if layers.is_empty() {
+        return Err(StarkError::VerifyFailed("empty layer list".into()));
+    }
+    let mut layer_delta_roots = Vec::with_capacity(layers.len());
+    let mut layer_basis_roots = Vec::with_capacity(layers.len());
+    for l in layers {
+        if l.d_out == 0 || l.d_in == 0 || l.basis_rank_k == 0 {
+            return Err(StarkError::VerifyFailed("zero matrix dimension".into()));
+        }
+        if l.delta_row_major.len() != l.d_out * l.d_in
+            || l.q_row_major.len() != l.d_in * l.basis_rank_k
+        {
+            return Err(StarkError::VerifyFailed(
+                "multi-layer matrix dimension mismatch".into(),
+            ));
+        }
+        layer_delta_roots.push(build_padded_row_tree(l.d_out, l.d_in, l.delta_row_major).root());
+        layer_basis_roots.push(hash_basis_matrix(l.d_in, l.basis_rank_k, l.q_row_major));
+    }
+
+    let aggregate_delta_root = merkle_root_digests(&layer_delta_roots);
+    let aggregate_basis_root = merkle_root_digests(&layer_basis_roots);
+    let multi_layer_commit = multi_layer_commit_digest(
+        &public_digest,
+        layers.len(),
+        &aggregate_delta_root,
+        &aggregate_basis_root,
+    );
+
+    let mut layer_proofs = Vec::with_capacity(layers.len());
+    for (idx, l) in layers.iter().enumerate() {
+        let lp_digest = layer_public_digest(&multi_layer_commit, idx);
+        let lp = prove_full_matrix_nullspace_stark(
+            lp_digest,
+            l.d_out,
+            l.d_in,
+            l.basis_rank_k,
+            l.delta_row_major,
+            l.q_row_major,
+            wire_vals,
+            max_layer_leak_sq,
+            max_wire_sq,
+            max_row_leak_sq,
+        )?;
+        layer_proofs.push((idx, lp));
+    }
+
+    Ok(MultiLayerFreivaldsProof {
+        num_layers: layers.len(),
+        layer_delta_roots,
+        layer_basis_roots,
+        aggregate_delta_root,
+        aggregate_basis_root,
+        multi_layer_commit,
+        layer_proofs,
+    })
+}
+
+/// Offline verify a `MultiLayerFreivaldsProof` across all `L` layers against the expected public
+/// digest, per-layer protected bases `Q_l`, and verifier policy bounds.
+pub fn verify_multi_layer_nullspace_stark(
+    proof: &MultiLayerFreivaldsProof,
+    expected_public_digest: &Digest32,
+    expected_q_per_layer: &[&[i32]],
+    expected_max_layer_leak_sq: u32,
+    expected_max_wire_sq: u32,
+    expected_max_row_leak_sq: u64,
+) -> Result<(), StarkError> {
+    if proof.num_layers == 0 || proof.num_layers != expected_q_per_layer.len() {
+        return Err(StarkError::VerifyFailed(
+            "multi-layer count mismatch".into(),
+        ));
+    }
+    if proof.layer_delta_roots.len() != proof.num_layers
+        || proof.layer_basis_roots.len() != proof.num_layers
+        || proof.layer_proofs.len() != proof.num_layers
+    {
+        return Err(StarkError::VerifyFailed(
+            "multi-layer proof vector length mismatch".into(),
+        ));
+    }
+    let agg_delta = merkle_root_digests(&proof.layer_delta_roots);
+    let agg_basis = merkle_root_digests(&proof.layer_basis_roots);
+    if agg_delta != proof.aggregate_delta_root || agg_basis != proof.aggregate_basis_root {
+        return Err(StarkError::VerifyFailed(
+            "multi-layer aggregate Merkle root mismatch".into(),
+        ));
+    }
+    let expected_commit = multi_layer_commit_digest(
+        expected_public_digest,
+        proof.num_layers,
+        &agg_delta,
+        &agg_basis,
+    );
+    if proof.multi_layer_commit != expected_commit {
+        return Err(StarkError::VerifyFailed(
+            "multi-layer commit digest mismatch".into(),
+        ));
+    }
+
+    for (expected_idx, (layer_idx, lp)) in proof.layer_proofs.iter().enumerate() {
+        if *layer_idx != expected_idx {
+            return Err(StarkError::VerifyFailed(
+                "multi-layer proof index out of order".into(),
+            ));
+        }
+        if lp.delta_merkle_root != proof.layer_delta_roots[expected_idx]
+            || lp.basis_q_root != proof.layer_basis_roots[expected_idx]
+        {
+            return Err(StarkError::VerifyFailed(
+                "layer proof root does not match committed multi-layer root".into(),
+            ));
+        }
+        let lp_digest = layer_public_digest(&expected_commit, expected_idx);
+        verify_full_matrix_nullspace_stark(
+            lp,
+            &lp_digest,
+            expected_q_per_layer[expected_idx],
+            expected_max_layer_leak_sq,
+            expected_max_wire_sq,
+            expected_max_row_leak_sq,
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,5 +803,87 @@ mod tests {
             verify_full_matrix_nullspace_stark(&noisy_proof, &pub_digest, &q, 0, 10_000, 0)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn multi_layer_36_layer_freivalds_proves_all_layers_and_catches_single_layer_poison() {
+        const NUM_LAYERS: usize = 36;
+        let d_out = 16;
+        let d_in = 16;
+        let k = 4;
+        let pub_digest = hash_domain(b"neo.test.freivalds.multi", b"epoch-616-36layers");
+        let wire_vals = vec![3, -2, 1, 0, -1, 2, 1, -1];
+
+        let mut layer_dws = Vec::with_capacity(NUM_LAYERS);
+        let mut layer_qs = Vec::with_capacity(NUM_LAYERS);
+        for l in 0..NUM_LAYERS {
+            let (mut dw, q) = honest_nullspace_fixture(d_out, d_in, k);
+            // Distinct non-zero nullspace pattern per layer
+            for i in 0..d_out {
+                dw[i * d_in + k + (l % (d_in - k))] = ((l as i32 % 5) - 2) + 1;
+            }
+            layer_dws.push(dw);
+            layer_qs.push(q);
+        }
+
+        let refs: Vec<LayerDeltaRef<'_>> = (0..NUM_LAYERS)
+            .map(|l| LayerDeltaRef {
+                d_out,
+                d_in,
+                basis_rank_k: k,
+                delta_row_major: &layer_dws[l],
+                q_row_major: &layer_qs[l],
+            })
+            .collect();
+        let q_slices: Vec<&[i32]> = layer_qs.iter().map(Vec::as_slice).collect();
+
+        // 1. All 36 layers prove & verify offline with exact zero leak.
+        let proof =
+            prove_multi_layer_nullspace_stark(pub_digest, &refs, &wire_vals, 0, 10_000, 0).unwrap();
+        assert_eq!(proof.num_layers, 36);
+        assert_eq!(proof.layer_proofs.len(), 36);
+        verify_multi_layer_nullspace_stark(&proof, &pub_digest, &q_slices, 0, 10_000, 0).unwrap();
+
+        // 2. Single-layer poison hidden ONLY in interior layer 23 (layer 35 sketch is 100% clean!)
+        //    is caught fail-closed by the 36-layer prover.
+        let mut poisoned_dws = layer_dws.clone();
+        poisoned_dws[23][7 * d_in] = 50; // protected col 0 on interior layer 23
+        let bad_refs: Vec<LayerDeltaRef<'_>> = (0..NUM_LAYERS)
+            .map(|l| LayerDeltaRef {
+                d_out,
+                d_in,
+                basis_rank_k: k,
+                delta_row_major: &poisoned_dws[l],
+                q_row_major: &layer_qs[l],
+            })
+            .collect();
+        let err =
+            prove_multi_layer_nullspace_stark(pub_digest, &bad_refs, &wire_vals, 10, 10_000, 10);
+        assert!(matches!(err, Err(StarkError::BudgetExceeded { .. })));
+
+        // 3. Swapping or tampering with a single interior layer root or proof fails verification.
+        let mut forged_root = proof.clone();
+        forged_root.layer_delta_roots[23][0] ^= 0x55;
+        assert!(verify_multi_layer_nullspace_stark(
+            &forged_root,
+            &pub_digest,
+            &q_slices,
+            0,
+            10_000,
+            0
+        )
+        .is_err());
+
+        let mut swapped_layer = proof.clone();
+        swapped_layer.layer_proofs[23].1 = swapped_layer.layer_proofs[0].1.clone();
+        assert!(verify_multi_layer_nullspace_stark(
+            &swapped_layer,
+            &pub_digest,
+            &q_slices,
+            0,
+            10_000,
+            0
+        )
+        .is_err());
     }
 }

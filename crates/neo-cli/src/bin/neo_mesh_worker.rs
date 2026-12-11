@@ -8,7 +8,8 @@ use neo_mesh::{
     read_frame, submit_worker_over_tcp, submit_worker_over_tls, write_frame, MeshFrame,
 };
 use neo_protocol::{hash_domain, AssumptionTier, EpochAnchor, EpochMode, PROTOCOL_VERSION};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::net::TcpStream;
 use std::path::PathBuf;
 
@@ -22,9 +23,15 @@ struct MeshSpec {
     wire_bound_b: f64,
 }
 
+#[derive(Serialize, Deserialize)]
+struct OperatorKeyfile {
+    secret_seed_hex: String,
+}
+
 #[derive(Deserialize)]
 struct Submission {
-    worker_seed: u8,
+    #[serde(default)]
+    worker_seed: Option<u8>,
     nonce_byte: u8,
     coordinator_addr: String,
     delta_values: Vec<f64>,
@@ -33,10 +40,36 @@ struct Submission {
     measured_wire_drift: f64,
 }
 
+fn read_os_seed32() -> Result<[u8; 32], Box<dyn std::error::Error>> {
+    let mut seed = [0u8; 32];
+    let mut f = std::fs::File::open("/dev/urandom")?;
+    f.read_exact(&mut seed)?;
+    Ok(seed)
+}
+
+fn load_keypair(
+    keyfile: Option<&PathBuf>,
+    worker_seed: Option<u8>,
+) -> Result<PqKeypair, Box<dyn std::error::Error>> {
+    if let Some(path) = keyfile {
+        let kf: OperatorKeyfile = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+        let raw = hex::decode(kf.secret_seed_hex.trim())?;
+        let seed: [u8; 32] = raw
+            .try_into()
+            .map_err(|_| "secret_seed_hex must decode to exactly 32 bytes")?;
+        return Ok(PqKeypair::from_seed(seed));
+    }
+    let s = worker_seed.ok_or("either --keyfile or submission.worker_seed is required")?;
+    Ok(PqKeypair::from_seed([s; 32]))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let mut spec_path = PathBuf::from("mesh_spec.json");
     let mut sub_path = PathBuf::from("submission.json");
+    let mut keyfile_path: Option<PathBuf> = None;
+    let mut keygen_secret_out: Option<PathBuf> = None;
+    let mut keygen_pub_out: Option<PathBuf> = None;
     let mut rogue = false;
     let mut i = 1;
     while i < args.len() {
@@ -49,12 +82,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sub_path = PathBuf::from(&args[i + 1]);
                 i += 2;
             }
+            "--keyfile" => {
+                keyfile_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--keygen" => {
+                keygen_secret_out = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--pubkey-out" => {
+                keygen_pub_out = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
             "--rogue" => {
                 rogue = true;
                 i += 1;
             }
             other => return Err(format!("unknown arg {other}").into()),
         }
+    }
+
+    if let Some(secret_out) = keygen_secret_out {
+        let pub_out = keygen_pub_out
+            .ok_or("--keygen requires --pubkey-out <path> for the public identity")?;
+        let seed = read_os_seed32()?;
+        let kp = PqKeypair::from_seed(seed);
+        let kf = OperatorKeyfile {
+            secret_seed_hex: hex::encode(seed),
+        };
+        std::fs::write(&secret_out, serde_json::to_string_pretty(&kf)?)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&secret_out, std::fs::Permissions::from_mode(0o600));
+        }
+        std::fs::write(
+            &pub_out,
+            serde_json::to_string_pretty(kp.public_identity())?,
+        )?;
+        println!(
+            "{}",
+            serde_json::json!({
+                "keygen": true,
+                "signer_id": hex::encode(kp.signer_id()),
+                "secret_keyfile": secret_out,
+                "pubkey_file": pub_out,
+            })
+        );
+        return Ok(());
     }
 
     let spec: MeshSpec = serde_json::from_str(&std::fs::read_to_string(&spec_path)?)?;
@@ -95,7 +170,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if rogue {
         let mut stream = TcpStream::connect(addr)?;
-        let kp = PqKeypair::from_seed([sub.worker_seed; 32]);
+        let kp = load_keypair(keyfile_path.as_ref(), sub.worker_seed)?;
         let bad_sig = kp.sign_for_tier(tier, b"wrong-digest")?;
         write_frame(
             &mut stream,
@@ -122,7 +197,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let kp = PqKeypair::from_seed([sub.worker_seed; 32]);
+    let kp = load_keypair(keyfile_path.as_ref(), sub.worker_seed)?;
     let q31_scale = neo_aggregator::admission::AdmissionPolicy::default().q31_scale;
     let (accepted, reason) = if host_is_dns {
         submit_worker_over_tls(
@@ -154,6 +229,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "{}",
         serde_json::json!({
             "worker_seed": sub.worker_seed,
+            "signer_id": hex::encode(kp.signer_id()),
             "accepted": accepted,
             "reason": reason,
         })

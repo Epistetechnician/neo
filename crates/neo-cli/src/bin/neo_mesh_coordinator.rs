@@ -4,7 +4,7 @@
 
 use neo_aggregator::admission::{AdmissionPolicy, WorkerRegistration};
 use neo_aggregator::consensus::ProtectedBasisMatrix;
-use neo_custody::pq::PqKeypair;
+use neo_custody::pq::{PqKeypair, PqPublicIdentity};
 use neo_mesh::MeshEpochCoordinator;
 use neo_protocol::{hash_domain, AssumptionTier, EpochAnchor, EpochMode, PROTOCOL_VERSION};
 use serde::Deserialize;
@@ -20,7 +20,10 @@ struct MeshSpec {
     wiregate_ref_centroid: Vec<f32>,
     leak_bound_b: f64,
     wire_bound_b: f64,
+    #[serde(default)]
     worker_seeds: Vec<u8>,
+    #[serde(default)]
+    worker_pubkeys: Vec<PqPublicIdentity>,
 }
 
 fn hex32(d: &[u8; 32]) -> String {
@@ -81,17 +84,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         quorum_signatures: vec![],
     };
 
-    let regs: Vec<WorkerRegistration> = spec
-        .worker_seeds
+    let mut regs: Vec<WorkerRegistration> = spec
+        .worker_pubkeys
         .iter()
-        .map(|s| {
-            let kp = PqKeypair::from_seed([*s; 32]);
-            WorkerRegistration {
-                identity: kp.public_identity().clone(),
-                trust_weight: 1.0,
-            }
+        .cloned()
+        .map(|identity| WorkerRegistration {
+            identity,
+            trust_weight: 1.0,
         })
         .collect();
+    regs.extend(spec.worker_seeds.iter().map(|s| {
+        let kp = PqKeypair::from_seed([*s; 32]);
+        WorkerRegistration {
+            identity: kp.public_identity().clone(),
+            trust_weight: 1.0,
+        }
+    }));
 
     let dim = spec.d_out * spec.d_in;
     let basis = ProtectedBasisMatrix {
@@ -101,7 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         q_row_major: spec.q_row_major.clone(),
     };
 
-    let peers = expected_peers.unwrap_or(spec.worker_seeds.len());
+    let peers = expected_peers.unwrap_or(regs.len());
     let coord =
         MeshEpochCoordinator::bind(&bind, anchor.clone(), AdmissionPolicy::default(), regs)?;
     let local = coord.local_addr()?;

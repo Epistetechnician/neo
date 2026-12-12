@@ -9,5 +9,6 @@ pub use holdout_ledger::{
 };
 pub use pq::{CustodyError, CustodyProvider, PqKeypair, PqPublicIdentity};
 pub use zk_verify::{
+    BatchEpochProofEngine, BatchEpochReceipt, DeterministicBatchEpochProofEngine,
     DeterministicNullSpaceProofEngine, NullSpaceProofWitness, UpdateProofEngine, ZkVerifyError,
 };

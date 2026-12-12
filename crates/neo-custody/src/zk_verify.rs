@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use neo_protocol::{hash_domain, Digest32, ProtocolError, ZkNullSpacePublicInputs};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 const PROOF_MAGIC: &[u8; 8] = b"NEO-ZK01";
@@ -23,6 +24,12 @@ pub enum ZkVerifyError {
     WireBoundExceeded { measured: u64, bound: u64 },
     #[error("proof transcript authentication failed")]
     TranscriptMismatch,
+    #[error("batch epoch proof requires at least one worker")]
+    EmptyBatch,
+    #[error("batch worker epoch mismatch: expected epoch {expected}, got {got}")]
+    EpochMismatch { expected: u64, got: u64 },
+    #[error("batch worker count mismatch: expected {expected}, got {got}")]
+    BatchCountMismatch { expected: usize, got: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,6 +164,191 @@ impl UpdateProofEngine for DeterministicNullSpaceProofEngine {
     }
 }
 
+/// Canonical epoch-level aggregated proof envelope collapsing `N` independent worker
+/// null-space proofs into a single settlement receipt.
+///
+/// Designed as a clean protocol boundary so external batched Circle-FRI backends
+/// (e.g., `abzu-stwo::batch_rec_air` over M31/QM31) plug behind `BatchEpochProofEngine`
+/// without copying private prover code into `neo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchEpochReceipt {
+    pub epoch_id: u64,
+    pub worker_count: usize,
+    pub worker_public_digests: Vec<Digest32>,
+    /// Transcript commitment absorbing every worker's pre-FRI / public digest in
+    /// canonical order prior to batch challenge derivation.
+    pub batch_transcript_root: Digest32,
+    pub scheme_id: String,
+    pub proof_bytes: Vec<u8>,
+}
+
+/// Trait abstracting `N`-worker epoch proof aggregation (e.g., True Batched Circle-FRI
+/// recursive STARKs) behind a single custody/verification seam.
+pub trait BatchEpochProofEngine {
+    fn prove_epoch_batch(
+        &self,
+        epoch_id: u64,
+        workers: &[(&ZkNullSpacePublicInputs, &NullSpaceProofWitness)],
+    ) -> Result<BatchEpochReceipt, ZkVerifyError>;
+
+    fn verify_epoch_batch(
+        &self,
+        workers: &[&ZkNullSpacePublicInputs],
+        receipt: &BatchEpochReceipt,
+    ) -> Result<(), ZkVerifyError>;
+}
+
+const BATCH_PROOF_MAGIC: &[u8; 8] = b"NEOBAT01";
+const BATCH_PROOF_VERSION: u16 = 1;
+const BATCH_SCHEME_DETERMINISTIC: &str = "neo.batch_epoch.deterministic.v1";
+
+/// Deterministic reference adapter for `BatchEpochProofEngine` enforcing non-empty
+/// batches, uniform `epoch_id`, per-worker M31 canonicalization and leak/wire bounds,
+/// and canonical pre-challenge `batch_transcript_root` binding across all `N` workers.
+#[derive(Debug, Clone, Default)]
+pub struct DeterministicBatchEpochProofEngine;
+
+impl DeterministicBatchEpochProofEngine {
+    fn compute_batch_transcript_root(epoch_id: u64, digests: &[Digest32]) -> Digest32 {
+        let mut buf = Vec::with_capacity(8 + 8 + digests.len() * 32);
+        buf.extend_from_slice(&epoch_id.to_le_bytes());
+        buf.extend_from_slice(&(digests.len() as u64).to_le_bytes());
+        for d in digests {
+            buf.extend_from_slice(d);
+        }
+        hash_domain(b"neo.v1.batch_epoch.transcript_root", &buf)
+    }
+
+    fn compute_batch_tag(batch_transcript_root: &Digest32, worker_proofs: &[Vec<u8>]) -> Digest32 {
+        let mut buf = Vec::with_capacity(32 + worker_proofs.len() * DETERMINISTIC_PROOF_LEN);
+        buf.extend_from_slice(batch_transcript_root);
+        for p in worker_proofs {
+            buf.extend_from_slice(p);
+        }
+        hash_domain(b"neo.v1.batch_epoch.tag", &buf)
+    }
+}
+
+impl BatchEpochProofEngine for DeterministicBatchEpochProofEngine {
+    fn prove_epoch_batch(
+        &self,
+        epoch_id: u64,
+        workers: &[(&ZkNullSpacePublicInputs, &NullSpaceProofWitness)],
+    ) -> Result<BatchEpochReceipt, ZkVerifyError> {
+        if workers.is_empty() {
+            return Err(ZkVerifyError::EmptyBatch);
+        }
+        let inner = DeterministicNullSpaceProofEngine;
+        let mut digests = Vec::with_capacity(workers.len());
+        let mut worker_proofs = Vec::with_capacity(workers.len());
+        for (pub_in, witness) in workers {
+            if pub_in.epoch_id != epoch_id {
+                return Err(ZkVerifyError::EpochMismatch {
+                    expected: epoch_id,
+                    got: pub_in.epoch_id,
+                });
+            }
+            digests.push(pub_in.canonical_digest()?);
+            worker_proofs.push(inner.generate_proof(pub_in, witness)?);
+        }
+        let batch_transcript_root = Self::compute_batch_transcript_root(epoch_id, &digests);
+        let tag = Self::compute_batch_tag(&batch_transcript_root, &worker_proofs);
+
+        let mut proof_bytes =
+            Vec::with_capacity(8 + 2 + 4 + workers.len() * DETERMINISTIC_PROOF_LEN + 32);
+        proof_bytes.extend_from_slice(BATCH_PROOF_MAGIC);
+        proof_bytes.extend_from_slice(&BATCH_PROOF_VERSION.to_le_bytes());
+        proof_bytes.extend_from_slice(&(workers.len() as u32).to_le_bytes());
+        for p in &worker_proofs {
+            proof_bytes.extend_from_slice(p);
+        }
+        proof_bytes.extend_from_slice(&tag);
+
+        Ok(BatchEpochReceipt {
+            epoch_id,
+            worker_count: workers.len(),
+            worker_public_digests: digests,
+            batch_transcript_root,
+            scheme_id: BATCH_SCHEME_DETERMINISTIC.to_string(),
+            proof_bytes,
+        })
+    }
+
+    fn verify_epoch_batch(
+        &self,
+        workers: &[&ZkNullSpacePublicInputs],
+        receipt: &BatchEpochReceipt,
+    ) -> Result<(), ZkVerifyError> {
+        if workers.is_empty() {
+            return Err(ZkVerifyError::EmptyBatch);
+        }
+        if receipt.worker_count != workers.len()
+            || receipt.worker_public_digests.len() != workers.len()
+        {
+            return Err(ZkVerifyError::BatchCountMismatch {
+                expected: workers.len(),
+                got: receipt.worker_count,
+            });
+        }
+        if receipt.scheme_id != BATCH_SCHEME_DETERMINISTIC {
+            return Err(ZkVerifyError::InvalidHeader);
+        }
+        let expected_len = 8 + 2 + 4 + workers.len() * DETERMINISTIC_PROOF_LEN + 32;
+        if receipt.proof_bytes.len() != expected_len {
+            return Err(ZkVerifyError::InvalidLength {
+                expected: expected_len,
+                got: receipt.proof_bytes.len(),
+            });
+        }
+        if &receipt.proof_bytes[0..8] != BATCH_PROOF_MAGIC {
+            return Err(ZkVerifyError::InvalidHeader);
+        }
+        let version = u16::from_le_bytes([receipt.proof_bytes[8], receipt.proof_bytes[9]]);
+        let encoded_n = u32::from_le_bytes(
+            receipt.proof_bytes[10..14]
+                .try_into()
+                .map_err(|_| ZkVerifyError::InvalidHeader)?,
+        ) as usize;
+        if version != BATCH_PROOF_VERSION || encoded_n != workers.len() {
+            return Err(ZkVerifyError::InvalidHeader);
+        }
+
+        let inner = DeterministicNullSpaceProofEngine;
+        let mut digests = Vec::with_capacity(workers.len());
+        let mut worker_proofs = Vec::with_capacity(workers.len());
+        for (i, pub_in) in workers.iter().enumerate() {
+            if pub_in.epoch_id != receipt.epoch_id {
+                return Err(ZkVerifyError::EpochMismatch {
+                    expected: receipt.epoch_id,
+                    got: pub_in.epoch_id,
+                });
+            }
+            let d = pub_in.canonical_digest()?;
+            if d != receipt.worker_public_digests[i] {
+                return Err(ZkVerifyError::TranscriptMismatch);
+            }
+            digests.push(d);
+
+            let start = 14 + i * DETERMINISTIC_PROOF_LEN;
+            let end = start + DETERMINISTIC_PROOF_LEN;
+            let slice = &receipt.proof_bytes[start..end];
+            inner.verify_proof(pub_in, slice)?;
+            worker_proofs.push(slice.to_vec());
+        }
+
+        let expected_root = Self::compute_batch_transcript_root(receipt.epoch_id, &digests);
+        if expected_root != receipt.batch_transcript_root {
+            return Err(ZkVerifyError::TranscriptMismatch);
+        }
+        let expected_tag = Self::compute_batch_tag(&expected_root, &worker_proofs);
+        let tag_start = 14 + workers.len() * DETERMINISTIC_PROOF_LEN;
+        if receipt.proof_bytes[tag_start..] != expected_tag {
+            return Err(ZkVerifyError::TranscriptMismatch);
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +470,69 @@ mod tests {
         assert!(matches!(
             engine.verify_proof(&pub_in, &[]),
             Err(ZkVerifyError::InvalidLength { .. })
+        ));
+    }
+
+    #[test]
+    fn batch_epoch_proof_engine_roundtrip_and_tamper_rejection() {
+        let engine = DeterministicBatchEpochProofEngine;
+        let epoch_id = 618;
+        let fixtures: Vec<(ZkNullSpacePublicInputs, NullSpaceProofWitness)> = (0..8u8)
+            .map(|k| {
+                let (mut p, mut w) = valid_fixture();
+                p.epoch_id = epoch_id;
+                p.delta_blob_root[0] = k;
+                w.witness_commit[0] = k.wrapping_add(1);
+                (p, w)
+            })
+            .collect();
+        let pairs: Vec<(&ZkNullSpacePublicInputs, &NullSpaceProofWitness)> =
+            fixtures.iter().map(|(p, w)| (p, w)).collect();
+        let pubs: Vec<&ZkNullSpacePublicInputs> = fixtures.iter().map(|(p, _)| p).collect();
+
+        let receipt = engine.prove_epoch_batch(epoch_id, &pairs).unwrap();
+        assert_eq!(receipt.worker_count, 8);
+        assert!(engine.verify_epoch_batch(&pubs, &receipt).is_ok());
+
+        // Single-worker public-input mutation rejected
+        let mut bad_pub = fixtures[3].0.clone();
+        bad_pub.delta_blob_root[31] ^= 0x01;
+        let mut tampered_pubs = pubs.clone();
+        tampered_pubs[3] = &bad_pub;
+        assert!(matches!(
+            engine.verify_epoch_batch(&tampered_pubs, &receipt),
+            Err(ZkVerifyError::TranscriptMismatch)
+        ));
+
+        // Worker reordering rejected (transcript root binds canonical lane order)
+        let mut reordered = pubs.clone();
+        reordered.swap(0, 1);
+        assert!(matches!(
+            engine.verify_epoch_batch(&reordered, &receipt),
+            Err(ZkVerifyError::TranscriptMismatch)
+        ));
+
+        // Corrupted batch_transcript_root rejected
+        let mut bad_root = receipt.clone();
+        bad_root.batch_transcript_root[0] ^= 0xFF;
+        assert!(matches!(
+            engine.verify_epoch_batch(&pubs, &bad_root),
+            Err(ZkVerifyError::TranscriptMismatch)
+        ));
+
+        // Corrupted trailing batch tag rejected
+        let mut bad_tag = receipt.clone();
+        let last = bad_tag.proof_bytes.len() - 1;
+        bad_tag.proof_bytes[last] ^= 0x01;
+        assert!(matches!(
+            engine.verify_epoch_batch(&pubs, &bad_tag),
+            Err(ZkVerifyError::TranscriptMismatch)
+        ));
+
+        // Empty batch rejected
+        assert!(matches!(
+            engine.prove_epoch_batch(epoch_id, &[]),
+            Err(ZkVerifyError::EmptyBatch)
         ));
     }
 }

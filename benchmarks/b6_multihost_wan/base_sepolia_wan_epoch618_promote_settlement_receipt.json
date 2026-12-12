@@ -1,0 +1,26 @@
+{
+  "network": "base-sepolia",
+  "chain_id": 84532,
+  "contract": "NeoCommonsEscrowV2",
+  "escrow_v2_address": "0x103C3D4BC8690B7D11C55ecBa28894995cc2aCd8",
+  "proposer_eoa": "0x07C74b97916D59509e709A2beB54bA7440D54Df7",
+  "challenger_eoa": "0xc4456296b8F4A44f2AD3469269Eb0ec52C94fAA8",
+  "epoch_id": 618,
+  "decision": "Promote",
+  "pool_wei": "10000000000",
+  "propose_tx": "0xe700e38acc36036b82796d4f6008796eb8e194a1a21c43c71efda34be75c6d2f",
+  "propose_block": 70542959,
+  "finalize_tx": "0x6d966cbf79eff02a0a423533097d4bc154f4d64acf892c14d9a08dad80e29d87",
+  "finalize_block": 70543040,
+  "candidate_weights_root": "0x500a37e3ffa07f735cedae56e2a08e3ff01f6931f88257750229f2dfae227e56",
+  "bundle_digest": "0x0605ecf756c2b4b13042cc8905805cfad2c8b79e6b6b1e47e1d55e8137cff76f",
+  "freivalds_epoch_root": "0x52ecd5f6ada59d307146fa5dcac9a6005814044a7c341568fee4c803ce4b2310",
+  "holdout_ledger_head": "0x4ddba4fd17f095720f6f71a00cf339cda475a25a03ee83d366b2fe4836ab8079",
+  "payouts_bps": [
+    2908,
+    2556,
+    2503,
+    2033
+  ],
+  "note": "First genuine multi-owner L3 real-weight Qwen3-8B-Base WAN Promote (Epoch 618, v2 worker_pubkeys zero shared seeds, incl. independent external H100 operator) settled permissionlessly on Base Sepolia; challenge window expired undisputed; finalized by independent challenger EOA with exact 10000 bps wei conservation."
+}

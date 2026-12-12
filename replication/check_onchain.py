@@ -37,6 +37,12 @@ KEY_TXS = {
     "wan_epoch616_8b_promote_challenger_finalize": (
         "0x39ef707a8b6e2760ed2a1f7be2b1891cdbe3488b7cdefaf3c08e44f0724550ac"
     ),
+    "wan_epoch618_multi_owner_8b_promote_propose": (
+        "0xe700e38acc36036b82796d4f6008796eb8e194a1a21c43c71efda34be75c6d2f"
+    ),
+    "wan_epoch618_multi_owner_8b_promote_challenger_finalize": (
+        "0x6d966cbf79eff02a0a423533097d4bc154f4d64acf892c14d9a08dad80e29d87"
+    ),
 }
 
 

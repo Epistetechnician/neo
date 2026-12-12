@@ -53,7 +53,7 @@
     "bundle_digest": "0605ecf756c2b4b13042cc8905805cfad2c8b79e6b6b1e47e1d55e8137cff76f",
     "candidate_weights_root": "500a37e3ffa07f735cedae56e2a08e3ff01f6931f88257750229f2dfae227e56",
     "freivalds_epoch_root": "52ecd5f6ada59d307146fa5dcac9a6005814044a7c341568fee4c803ce4b2310",
-    "holdout_ledger_head": null,
+    "holdout_ledger_head": "4ddba4fd17f095720f6f71a00cf339cda475a25a03ee83d366b2fe4836ab8079",
     "eb_mdl_lcb": 0.026861370365403925,
     "core_fallback_lcb": 0.004474289012500909,
     "matched_progress_replay_kl": 0.029953795097542275,

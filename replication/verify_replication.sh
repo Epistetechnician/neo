@@ -73,9 +73,13 @@ finally:
     os.unlink(tmp_path)
 PY
 
-echo "==> [5/6] Verifying Epoch 617 multi-owner L3 receipt, KG-4 receipts, and crypto-hardening tests"
+echo "==> [5/6] Verifying Epoch 617/618 multi-owner L3 bundles, KG-4 receipts, and crypto-hardening tests"
 python3 - <<'PY'
+import gzip
 import json
+import os
+import subprocess
+import tempfile
 
 for path in (
     "benchmarks/b1_real_qwen/modal_qwen3_8b_10task_receipt.json",
@@ -104,6 +108,66 @@ print(
     f"[ok] Epoch 617 multi-owner L3 receipt: 3/3 admitted (incl. independent M1 Air worker_seed=33), "
     f"leak={coord617['post_merge_orth_leak_sq']:.3e}, root={coord617['candidate_weights_root'][:16]}..."
 )
+
+ep618 = json.load(open("benchmarks/b6_multihost_wan/wan_epoch618_multi_owner_8b_promote_receipt.json"))
+settle618 = json.load(open("benchmarks/b6_multihost_wan/base_sepolia_wan_epoch618_promote_settlement_receipt.json"))
+raw618 = gzip.open("benchmarks/b6_multihost_wan/epoch618_l3_8b/governor_bundle_618.json.gz", "rb").read()
+with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
+    tf.write(raw618)
+    tmp618 = tf.name
+try:
+    res618 = subprocess.run(["target/debug/neo_verify", tmp618], capture_output=True, text=True, check=True)
+    v618 = res618.stdout.strip()
+    print(f"[ok] neo_verify(Epoch 618): {v618}")
+    assert v618 == ep618["governor_bundle"]["verify_stdout"], (v618, ep618["governor_bundle"]["verify_stdout"])
+    assert "epoch=618" in v618 and "admitted=4" in v618 and "decision=Promote" in v618
+    b618 = json.loads(raw618)
+    as_hex = lambda bs: "0x" + bytes(bs).hex()
+    assert as_hex(b618["bundle_digest"]) == settle618["bundle_digest"]
+    assert as_hex(b618["candidate_weights_root"]) == settle618["candidate_weights_root"]
+    assert as_hex(b618["freivalds_epoch_root"]) == settle618["freivalds_epoch_root"]
+    assert as_hex(b618["holdout_receipts"][-1]["entry_hash"]) == settle618["holdout_ledger_head"]
+    p618 = [p["share_bps"] for p in b618["payouts"]]
+    assert p618 == settle618["payouts_bps"] and sum(p618) == 10000, p618
+    hb = ep618["genuine_metrics"]["hash_binding"]
+    assert hb["hash_verified"] == [0, 1, 2, 3] and hb["hash_failed"] == []
+    gb = ep618["governor_bundle"]
+    assert gb["eb_mdl_lcb"] > 0.020 and gb["core_fallback_lcb"] > 0.0
+    assert gb["matched_progress_replay_kl"] <= 0.050
+    assert gb["discriminant_safety_retention"] >= 0.990
+    print(
+        f"[ok] Epoch 618 multi-owner L3 8B Promote bound to Base Sepolia: "
+        f"payouts={p618} (external H100 operator={p618[3]} bps), digest={settle618['bundle_digest'][:18]}..."
+    )
+finally:
+    os.unlink(tmp618)
+
+# Epoch 619: Cross-benchmark real-weight 8B Promote on Hendrycks MATH
+ep619 = json.load(open("benchmarks/b6_multihost_wan/wan_epoch619_math_8b_promote_receipt.json"))
+raw619 = gzip.open(ep619["governor_bundle"]["path"], "rb").read()
+with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
+    tf.write(raw619)
+    tmp619 = tf.name
+try:
+    res619 = subprocess.run(["target/debug/neo_verify", tmp619], capture_output=True, text=True, check=True)
+    v619 = res619.stdout.strip()
+    print(f"[ok] neo_verify(Epoch 619 MATH): {v619}")
+    assert v619 == ep619["governor_bundle"]["verify_stdout"], (v619, ep619["governor_bundle"]["verify_stdout"])
+    assert "epoch=619" in v619 and "admitted=4" in v619 and "decision=Promote" in v619
+    hb19 = ep619["genuine_metrics"]["hash_binding"]
+    assert hb19["hash_verified"] == [0, 1, 2, 3] and hb19["hash_failed"] == []
+    gb19 = ep619["governor_bundle"]
+    assert gb19["eb_mdl_lcb"] > 0.020 and gb19["core_fallback_lcb"] > 0.0
+    assert gb19["matched_progress_replay_kl"] <= 0.050
+    assert gb19["discriminant_safety_retention"] >= 0.990
+    print(
+        f"[ok] Epoch 619 Hendrycks MATH 8B Promote verified: "
+        f"holdout=+{ep619['genuine_metrics']['holdout_lift_pp']:.2f}pp, "
+        f"reserve=+{ep619['genuine_metrics']['reserve_lift_pp']:.2f}pp, "
+        f"lcb_eb=+{gb19['eb_mdl_lcb']:.4f}, kl={gb19['matched_progress_replay_kl']:.5f}"
+    )
+finally:
+    os.unlink(tmp619)
 PY
 cargo test --quiet -p neo-mesh operator_held_pq_pubkey_registration_admits_owner_and_rejects_impersonator
 cargo test --quiet -p neo-stark multi_layer_36_layer_freivalds_proves_all_layers_and_catches_single_layer_poison

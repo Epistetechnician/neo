@@ -168,10 +168,34 @@ try:
     )
 finally:
     os.unlink(tmp619)
+
+# Epoch 620: 3rd-domain verifiable Python code RLVR (MBPP + HumanEval reserve, isolated sandbox)
+ep620 = json.load(open("benchmarks/b6_multihost_wan/wan_epoch620_code_8b_reject_receipt.json"))
+raw620 = gzip.open(ep620["bundle_path"], "rb").read()
+with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
+    tf.write(raw620)
+    tmp620 = tf.name
+try:
+    res620 = subprocess.run(["target/debug/neo_verify", tmp620], capture_output=True, text=True, check=True)
+    v620 = res620.stdout.strip()
+    print(f"[ok] neo_verify(Epoch 620 Code): {v620}")
+    assert v620 == ep620["verify_stdout"], (v620, ep620["verify_stdout"])
+    assert "epoch=620" in v620 and "admitted=4" in v620 and "decision=Reject" in v620
+    gm20 = ep620["genuine_metrics"]
+    assert gm20["hash_verified"] == [0, 1, 2, 3] and gm20["hash_failed"] == []
+    assert gm20["replay_kl"] <= 0.050 and gm20["safety_retention_margin_aware"] >= 0.990
+    print(
+        f"[ok] Epoch 620 MBPP/HumanEval 8B honest Reject verified: "
+        f"MBPP=+{gm20['holdout_lift']*100:.2f}pp, HumanEval={gm20['reserve_lift']*100:+.2f}pp, "
+        f"lcb_eb={ep620['eb_mdl_lcb']:.4f}, kl={gm20['replay_kl']:.5f}, safety={gm20['safety_retention_margin_aware']:.4f}"
+    )
+finally:
+    os.unlink(tmp620)
 PY
 cargo test --quiet -p neo-mesh operator_held_pq_pubkey_registration_admits_owner_and_rejects_impersonator
 cargo test --quiet -p neo-stark multi_layer_36_layer_freivalds_proves_all_layers_and_catches_single_layer_poison
-echo "[ok] Crypto hardening verified: operator-held PQ pubkeys + 36-layer full-delta Freivalds"
+python3 -m pytest -q python/tests/test_sandbox_adapter.py
+echo "[ok] Crypto hardening + abzu RFC-003 SandboxRunner adapter verified"
 
 if [ "$OFFLINE" -eq 1 ]; then
   echo "==> [6/6] Skipping live Base Sepolia RPC check (--offline mode)"

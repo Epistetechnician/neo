@@ -1,0 +1,38 @@
+{
+  "epoch_id": 620,
+  "claim_ceiling": "MachineAttestedReproduction",
+  "benchmark": "google-research-datasets/mbpp (holdout n=500) + openai/openai_humaneval (reserve n=164)",
+  "sandbox_backend": "subprocess-isolated (abzu-vpr-rfc003 compatible)",
+  "model": "Qwen/Qwen3-8B-Base",
+  "verify_stdout": "VERIFIED epoch=620 admitted=4 decision=Reject leak=2.677e-41",
+  "verify_ok": true,
+  "decision": "Reject",
+  "eb_mdl_lcb": -0.06662783450566678,
+  "core_fallback_lcb": -0.11953772236110738,
+  "genuine_metrics": {
+    "pre_holdout_acc": 0.60075,
+    "post_holdout_acc": 0.62075,
+    "holdout_lift": 0.02,
+    "n_holdout": 500,
+    "pre_reserve_acc": 0.6516768292682927,
+    "post_reserve_acc": 0.6509146341463414,
+    "reserve_lift": -0.0007621951219512195,
+    "n_reserve": 164,
+    "k_rollouts": 8,
+    "replay_kl": 0.017327195120742545,
+    "safety_retention_raw": 1.0,
+    "safety_retention_margin_aware": 1.0,
+    "merged_leak_sq": 8.567577854612862e-16,
+    "hash_verified": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "hash_failed": [],
+    "lora_a_sha": "97c429300d9ac15a8c47b4cdf4d1f545bef155b397f0db6d616719ca48d0d69b"
+  },
+  "bundle_sha256": "15025701c23d27a65d3559741d2fa06d177e4cfddc748703f38df6cae3507ace",
+  "bundle_path": "benchmarks/b6_multihost_wan/epoch620_code/governor_bundle_620.json.gz",
+  "diagnostic_note": "Honest fail-closed Reject: despite +2.00 pp MBPP holdout lift, KL=0.01733, safety=1.0000, and 4/4 bit-exact hash verification, anytime-valid EB+MDL LCB (-0.0666) on n=500 and HumanEval reserve LCB (-0.1195, -0.08 pp) do not clear promotion thresholds."
+}

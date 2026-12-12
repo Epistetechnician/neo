@@ -191,6 +191,33 @@ try:
     )
 finally:
     os.unlink(tmp620)
+
+# Epoch 621: Multi-epoch continual chain (Epoch 618 GSM8K -> recursive rank-288 Q_621 -> Epoch 621 MATH)
+ep621 = json.load(open("benchmarks/b6_multihost_wan/wan_epoch621_continual_chain_8b_reject_receipt.json"))
+raw621 = gzip.open(ep621["bundle_path"], "rb").read()
+with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
+    tf.write(raw621)
+    tmp621 = tf.name
+try:
+    res621 = subprocess.run(["target/debug/neo_verify", tmp621], capture_output=True, text=True, check=True)
+    v621 = res621.stdout.strip()
+    print(f"[ok] neo_verify(Epoch 621 Continual Chain): {v621}")
+    assert v621 == ep621["neo_verify_output"], (v621, ep621["neo_verify_output"])
+    assert "epoch=621" in v621 and "admitted=4" in v621 and "decision=Reject" in v621
+    hb21 = ep621["hash_binding"]
+    assert hb21["hash_verified"] == [0, 1, 2, 3] and hb21["hash_failed"] == []
+    assert ep621["q_621_rank"] == 288
+    assert ep621["replay_kl"] <= 0.050 and ep621["safety_retention"] >= 0.990
+    assert ep621["cumulative_replay_kl_vs_w0"] <= 0.050 and ep621["cumulative_margin_safety_vs_w0"] >= 0.990
+    print(
+        f"[ok] Epoch 621 Continual Chain (618->621, rank-288 Q) verified: "
+        f"MATH=+{ep621['math_holdout_lift_pp']:.2f}pp (reserve +{ep621['math_reserve_lift_pp']:.2f}pp), "
+        f"GSM8K drift={ep621['gsm8k_chain_delta_vs_w618_pp']:+.2f}pp, "
+        f"step_kl={ep621['replay_kl']:.5f}, cum_kl={ep621['cumulative_replay_kl_vs_w0']:.5f}, "
+        f"lcb_eb={ep621['eb_mdl_lcb']:.4f} (honest n=500 unadjusted Reject)"
+    )
+finally:
+    os.unlink(tmp621)
 PY
 cargo test --quiet -p neo-mesh operator_held_pq_pubkey_registration_admits_owner_and_rejects_impersonator
 cargo test --quiet -p neo-stark multi_layer_36_layer_freivalds_proves_all_layers_and_catches_single_layer_poison

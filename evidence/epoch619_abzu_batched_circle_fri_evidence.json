@@ -1,0 +1,59 @@
+{
+  "batch_transcript_root_hex": "72f2cc53bcf0ee21395eb795bc9f8c8e8aa43afcd1d6e16c53dd3d05af7834f5",
+  "claim_ceiling": "LocalDevelopmentUnreviewed",
+  "epoch_id": 619,
+  "negative_checks_fail_closed": {
+    "corrupted_stark_proof_bytes_rejected": true,
+    "epoch_id_mismatch_rejected": true,
+    "reordered_workers_rejected": true,
+    "tampered_worker_digest_rejected": true
+  },
+  "positive_verified": true,
+  "proof_blake3_hex": "7e7936b645545f963f7dcd171c9410e85cfe719edc0182b7863d12bb6127fe24",
+  "proof_bytes_len": 413681,
+  "proof_bytes_per_worker": 103420,
+  "schema": "neo.evidence.batch_epoch_circle_fri.v1",
+  "sibling_backend": {
+    "crate": "abzu-stwo",
+    "prover_backend": "stwo v2.3.0 unmodified (Shared-OODS + True Batched Circle-FRI over M31/QM31)",
+    "repo": "abzu [Private]",
+    "scheme_id": "abzu.batched_circle_fri_shared_oods.v1"
+  },
+  "timings_ms": {
+    "amortized_outer_prove_ms_per_worker": 184,
+    "outer_prove_ms": 739,
+    "prove_wall_ms": 60155.13,
+    "verify_wall_ms": 2.73
+  },
+  "worker_count": 4,
+  "workers": [
+    {
+      "factors_sha256": "bfe80a88df9d14a9040afdc9d6ca7debfcbd8faee4b0a614aaa8200598e6fd2d",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.126635033685489e-8,
+      "worker_idx": 0
+    },
+    {
+      "factors_sha256": "5fcea2a84c0f5d1ccd0b01ee3b63df2f7d792738f0afd26ac8e11254a8daa537",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.164405353890288e-8,
+      "worker_idx": 1
+    },
+    {
+      "factors_sha256": "de8c3e3d9e5311495ce1ca6e98e247a8d0789f24517b3a138c284d220b77f964",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.1033164421833135e-8,
+      "worker_idx": 2
+    },
+    {
+      "factors_sha256": "c705d1a5377b0e30b3c06895f5631b2ef4d60019d27eb06cf52fea28768f15ed",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.0960294711567264e-8,
+      "worker_idx": 3
+    }
+  ]
+}

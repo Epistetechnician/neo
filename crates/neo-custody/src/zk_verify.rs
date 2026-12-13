@@ -535,4 +535,49 @@ mod tests {
             Err(ZkVerifyError::EmptyBatch)
         ));
     }
+
+    #[test]
+    fn epoch619_abzu_evidence_artifact_matches_canonical_blake3_transcript_root() {
+        let root_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let ev_path = root_dir.join("evidence/epoch619_abzu_batched_circle_fri_evidence.json");
+        let src_path =
+            root_dir.join("benchmarks/b6_multihost_wan/wan_epoch619_math_8b_promote_receipt.json");
+        let ev: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&ev_path).expect("read evidence"))
+                .expect("parse evidence");
+        let src: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&src_path).expect("read source"))
+                .expect("parse source");
+
+        let epoch_id = ev["epoch_id"].as_u64().expect("epoch_id");
+        assert_eq!(epoch_id, 619);
+        assert_eq!(epoch_id, src["epoch_id"].as_u64().expect("src epoch_id"));
+
+        let src_workers = src["workers"].as_array().expect("src workers");
+        let ev_workers = ev["workers"].as_array().expect("ev workers");
+        assert_eq!(ev_workers.len(), src_workers.len());
+        assert_eq!(ev_workers.len(), 4);
+
+        let mut digests = Vec::with_capacity(src_workers.len());
+        for (w_ev, w_src) in ev_workers.iter().zip(src_workers.iter()) {
+            let h_hex = w_src["factors_sha256"].as_str().expect("factors_sha256");
+            assert_eq!(w_ev["factors_sha256"].as_str(), Some(h_hex));
+            let mut arr = [0u8; 32];
+            for (i, chunk) in h_hex.as_bytes().chunks_exact(2).enumerate() {
+                let s = std::str::from_utf8(chunk).expect("utf8 hex");
+                arr[i] = u8::from_str_radix(s, 16).expect("hex byte");
+            }
+            digests.push(arr);
+        }
+
+        let recomputed =
+            DeterministicBatchEpochProofEngine::compute_batch_transcript_root(epoch_id, &digests);
+        let recomputed_hex: String = recomputed.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            recomputed_hex,
+            ev["batch_transcript_root_hex"]
+                .as_str()
+                .expect("batch_transcript_root_hex")
+        );
+    }
 }

@@ -220,6 +220,7 @@ finally:
     os.unlink(tmp621)
 PY
 cargo test --quiet -p neo-mesh operator_held_pq_pubkey_registration_admits_owner_and_rejects_impersonator
+cargo test --quiet -p neo-mesh live_tcp_36_layer_freivalds_admits_honest_and_rejects_downgrade_and_poison
 cargo test --quiet -p neo-stark multi_layer_36_layer_freivalds_proves_all_layers_and_catches_single_layer_poison
 python3 -m pytest -q python/tests/test_sandbox_adapter.py
 echo "[ok] Crypto hardening + abzu RFC-003 SandboxRunner adapter verified"

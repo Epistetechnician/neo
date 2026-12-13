@@ -5,13 +5,21 @@
 
 use neo_custody::pq::{CustodyProvider, PqKeypair};
 use neo_mesh::{
-    read_frame, submit_worker_over_tcp, submit_worker_over_tls, write_frame, MeshFrame,
+    read_frame, submit_worker_with_multi_layer_over_tcp, submit_worker_with_multi_layer_over_tls,
+    write_frame, LayerDeltaOwned, MeshFrame, MultiLayerWitness,
 };
 use neo_protocol::{hash_domain, AssumptionTier, EpochAnchor, EpochMode, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::net::TcpStream;
 use std::path::PathBuf;
+
+#[derive(Deserialize)]
+struct MultiLayerSpec {
+    max_layer_leak_sq: u32,
+    max_wire_sq: u32,
+    max_row_leak_sq: u64,
+}
 
 #[derive(Deserialize)]
 struct MeshSpec {
@@ -21,6 +29,8 @@ struct MeshSpec {
     wiregate_ref_centroid: Vec<f32>,
     leak_bound_b: f64,
     wire_bound_b: f64,
+    #[serde(default)]
+    multi_layer_freivalds: Option<MultiLayerSpec>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -38,6 +48,10 @@ struct Submission {
     wiregate_vec: Vec<f32>,
     measured_leak_sq: f64,
     measured_wire_drift: f64,
+    #[serde(default)]
+    multi_layer_deltas: Option<Vec<LayerDeltaOwned>>,
+    #[serde(default)]
+    multi_layer_wire_vals: Option<Vec<i32>>,
 }
 
 fn read_os_seed32() -> Result<[u8; 32], Box<dyn std::error::Error>> {
@@ -199,8 +213,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let kp = load_keypair(keyfile_path.as_ref(), sub.worker_seed)?;
     let q31_scale = neo_aggregator::admission::AdmissionPolicy::default().q31_scale;
+    let ml_witness = sub.multi_layer_deltas.map(|layers| {
+        let (max_layer_leak_sq, max_wire_sq, max_row_leak_sq) = spec
+            .multi_layer_freivalds
+            .as_ref()
+            .map(|m| (m.max_layer_leak_sq, m.max_wire_sq, m.max_row_leak_sq))
+            .unwrap_or((0, 100, 0));
+        MultiLayerWitness {
+            layers,
+            wire_vals: sub.multi_layer_wire_vals.unwrap_or_else(|| vec![0i32; 8]),
+            max_layer_leak_sq,
+            max_wire_sq,
+            max_row_leak_sq,
+        }
+    });
+    let ml_layers = ml_witness.as_ref().map(|w| w.layers.len()).unwrap_or(0);
     let (accepted, reason) = if host_is_dns {
-        submit_worker_over_tls(
+        submit_worker_with_multi_layer_over_tls(
             addr,
             &server_name,
             &anchor,
@@ -211,9 +240,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sub.wiregate_vec,
             sub.measured_leak_sq,
             sub.measured_wire_drift,
+            ml_witness.as_ref(),
         )?
     } else {
-        submit_worker_over_tcp(
+        submit_worker_with_multi_layer_over_tcp(
             addr,
             &anchor,
             q31_scale,
@@ -223,6 +253,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sub.wiregate_vec,
             sub.measured_leak_sq,
             sub.measured_wire_drift,
+            ml_witness.as_ref(),
         )?
     };
     println!(
@@ -232,6 +263,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "signer_id": hex::encode(kp.signer_id()),
             "accepted": accepted,
             "reason": reason,
+            "multi_layer_freivalds_layers": ml_layers,
         })
     );
     Ok(())

@@ -5,10 +5,18 @@
 use neo_aggregator::admission::{AdmissionPolicy, WorkerRegistration};
 use neo_aggregator::consensus::ProtectedBasisMatrix;
 use neo_custody::pq::{PqKeypair, PqPublicIdentity};
-use neo_mesh::MeshEpochCoordinator;
+use neo_mesh::{MeshEpochCoordinator, MultiLayerFreivaldsConfig};
 use neo_protocol::{hash_domain, AssumptionTier, EpochAnchor, EpochMode, PROTOCOL_VERSION};
 use serde::Deserialize;
 use std::path::PathBuf;
+
+#[derive(Deserialize)]
+struct MultiLayerSpec {
+    q_per_layer_i32: Vec<Vec<i32>>,
+    max_layer_leak_sq: u32,
+    max_wire_sq: u32,
+    max_row_leak_sq: u64,
+}
 
 #[derive(Deserialize)]
 struct MeshSpec {
@@ -24,6 +32,8 @@ struct MeshSpec {
     worker_seeds: Vec<u8>,
     #[serde(default)]
     worker_pubkeys: Vec<PqPublicIdentity>,
+    #[serde(default)]
+    multi_layer_freivalds: Option<MultiLayerSpec>,
 }
 
 fn hex32(d: &[u8; 32]) -> String {
@@ -110,11 +120,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let peers = expected_peers.unwrap_or(regs.len());
-    let coord =
+    let ml_layers = spec
+        .multi_layer_freivalds
+        .as_ref()
+        .map(|m| m.q_per_layer_i32.len())
+        .unwrap_or(0);
+    let mut coord =
         MeshEpochCoordinator::bind(&bind, anchor.clone(), AdmissionPolicy::default(), regs)?;
+    if let Some(ml) = spec.multi_layer_freivalds {
+        coord = coord.with_multi_layer_freivalds(MultiLayerFreivaldsConfig {
+            q_per_layer: ml.q_per_layer_i32,
+            max_layer_leak_sq: ml.max_layer_leak_sq,
+            max_wire_sq: ml.max_wire_sq,
+            max_row_leak_sq: ml.max_row_leak_sq,
+        });
+    }
     let local = coord.local_addr()?;
     eprintln!(
-        "coordinator listening on {local} epoch={} expecting {peers} peers",
+        "coordinator listening on {local} epoch={} expecting {peers} peers (multi_layer_freivalds_layers={ml_layers})",
         spec.epoch_id
     );
 
@@ -125,6 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "admitted_count": receipt.admitted_count,
         "admitted_tcp_count": admitted,
         "rejected_tcp_count": rejected,
+        "multi_layer_freivalds_layers": ml_layers,
         "clip_radius_rho": receipt.clip_radius_rho,
         "clipped_worker_ids": receipt.clipped_worker_ids.iter().map(hex32).collect::<Vec<_>>(),
         "candidate_weights_root": hex32(&receipt.candidate_weights_root),

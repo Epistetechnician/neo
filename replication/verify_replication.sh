@@ -218,6 +218,45 @@ try:
     )
 finally:
     os.unlink(tmp621)
+
+# Epoch 622: Certified multi-epoch continual Promote (Epoch 618 GSM8K -> rank-288 Q_621 -> Epoch 622 MATH) + live 36-layer Freivalds + Base Sepolia settlement
+ep622 = json.load(open("benchmarks/b6_multihost_wan/wan_epoch622_continual_chain_8b_promote_receipt.json"))
+settle622 = json.load(open("benchmarks/b6_multihost_wan/base_sepolia_wan_epoch622_continual_promote_settlement_receipt.json"))
+mesh622 = json.load(open("benchmarks/b6_multihost_wan/epoch622_chain/mesh_36layer/mesh_receipt_622_36layer.json"))
+raw622 = gzip.open(ep622["rust_governor_verification"]["governor_bundle_gz"], "rb").read()
+with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
+    tf.write(raw622)
+    tmp622 = tf.name
+try:
+    res622 = subprocess.run(["target/debug/neo_verify", tmp622], capture_output=True, text=True, check=True)
+    v622 = res622.stdout.strip()
+    print(f"[ok] neo_verify(Epoch 622 Continual Promote): {v622}")
+    assert v622 == ep622["rust_governor_verification"]["verify_stdout"], (v622, ep622["rust_governor_verification"]["verify_stdout"])
+    assert "epoch=622" in v622 and "admitted=4" in v622 and "decision=Promote" in v622
+    b622 = json.loads(raw622)
+    as_hex = lambda bs: "0x" + bytes(bs).hex()
+    assert as_hex(b622["bundle_digest"]) == settle622["bundle_digest"]
+    assert as_hex(b622["candidate_weights_root"]) == settle622["candidate_weights_root"]
+    assert as_hex(b622["freivalds_epoch_root"]) == settle622["freivalds_epoch_root"]
+    assert as_hex(b622["holdout_receipts"][-1]["entry_hash"]) == settle622["holdout_ledger_head"]
+    p622 = [p["share_bps"] for p in b622["payouts"]]
+    assert p622 == settle622["payouts_bps"] and sum(p622) == 10000, p622
+    hb22 = ep622["hash_binding"]
+    assert hb22["hash_verified"] == [0, 1, 2, 3] and hb22["hash_failed"] == []
+    dm22 = ep622["dual_domain_metrics"]
+    rg22 = ep622["rust_governor_verification"]
+    assert rg22["eb_mdl_lcb"] > 0.020 and rg22["core_fallback_lcb"] > 0.0
+    assert dm22["cumulative_replay_kl_vs_w0"] <= 0.050 and dm22["cumulative_margin_safety_vs_w0"] >= 0.990
+    assert mesh622["multi_layer_freivalds_layers"] == 36 and mesh622["admitted_count"] == 4
+    print(
+        f"[ok] Epoch 622 Continual Promote (618->622, rank-288 Q, live 36-layer Freivalds, Base Sepolia): "
+        f"MATH=+{dm22['math_holdout_lift_pp']:.2f}pp (reserve +{dm22['math_reserve_lift_pp']:.2f}pp), "
+        f"GSM8K drift={dm22['gsm8k_retention_drift_vs_w618_pp']:+.2f}pp, "
+        f"lcb_eb=+{rg22['eb_mdl_lcb']:.4f}, cum_kl={dm22['cumulative_replay_kl_vs_w0']:.5f}, "
+        f"payouts={p622}"
+    )
+finally:
+    os.unlink(tmp622)
 PY
 cargo test --quiet -p neo-mesh operator_held_pq_pubkey_registration_admits_owner_and_rejects_impersonator
 cargo test --quiet -p neo-mesh live_tcp_36_layer_freivalds_admits_honest_and_rejects_downgrade_and_poison

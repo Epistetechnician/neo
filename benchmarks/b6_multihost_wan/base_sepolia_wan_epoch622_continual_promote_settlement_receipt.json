@@ -1,0 +1,27 @@
+{
+  "network": "base-sepolia",
+  "chain_id": 84532,
+  "contract": "NeoCommonsEscrowV2",
+  "escrow_v2_address": "0x103C3D4BC8690B7D11C55ecBa28894995cc2aCd8",
+  "proposer_eoa": "0x07C74b97916D59509e709A2beB54bA7440D54Df7",
+  "challenger_eoa": "0xc4456296b8F4A44f2AD3469269Eb0ec52C94fAA8",
+  "epoch_id": 622,
+  "parent_epoch_id": 618,
+  "decision": "Promote",
+  "pool_wei": "10000000000",
+  "propose_tx": "0xdb6ea543c42314bc83e716a7ca933c5eb4f1d1aa6343427633735e65bed00ae9",
+  "propose_block": 71452694,
+  "finalize_tx": "0x2ab80d8b53aa939d3571fe8d2883dd050e5dba6e9c3e380d4275449add74fcad",
+  "finalize_block": 71452886,
+  "candidate_weights_root": "0x7bbd8f802d58569a5264ca37eb17d7c0aba03762298b204c5d31e8706345850f",
+  "bundle_digest": "0x9b3d8d8e20e4eb990933f8ab46a4f520d9eff6de586c9d50708f0a25f30e3dc7",
+  "freivalds_epoch_root": "0x06465e7db4eb436c6887cba2212d77acc75596a904bfdd4b921d811b9a317465",
+  "holdout_ledger_head": "0xd6379d24fc6651c387b495fef5aa0ba25389d9e9573fb68da76565a93d6d4175",
+  "payouts_bps": [
+    2355,
+    2378,
+    2523,
+    2744
+  ],
+  "note": "First certified multi-epoch real-weight Qwen3-8B-Base continual-learning Promote (Epoch 618 GSM8K -> rank-288 recursive nullspace Q_621 -> Epoch 622 Hendrycks MATH, +8.28 pp holdout, +6.97 pp reserve, -1.17 pp GSM8K retention drift, step KL=0.00121, cum KL=0.03639, cum safety=0.9986, live 36-layer MultiLayerFreivaldsProof TCP admission) settled permissionlessly on Base Sepolia; challenge window expired undisputed; finalized by independent challenger EOA with exact 10000 bps wei conservation."
+}

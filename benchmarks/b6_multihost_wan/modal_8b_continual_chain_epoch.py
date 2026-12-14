@@ -131,21 +131,32 @@ def _apply_epoch618_and_absorb_q(model, tok, down_projs, device, gsm8k_calib, ex
     qb = np.load("/da/epoch8b/q_base.npy")
     q_0 = [torch.tensor(qb[li], device=device, dtype=torch.float32) for li in range(n_layers)]
 
-    # Reconstruct exact Epoch 618 mean merge from /da/epoch8b/deltas_w{0,1,2,3}.npy
-    w_arrs = [np.load(f"/da/epoch8b/deltas_w{wi}.npy") for wi in range(4)]
-    with torch.no_grad():
-        for li, dp in enumerate(down_projs):
-            avg = torch.stack(
-                [
-                    torch.tensor(w_arrs[wi][li], device=device, dtype=torch.float32)
-                    for wi in range(4)
-                ],
-                dim=0,
-            ).mean(dim=0)
-            q = q_0[li]
-            avg = avg - (avg @ q) @ q.T
-            dp.weight.copy_((dp.weight.float() + avg).to(torch.bfloat16))
-    del w_arrs
+    # Reconstruct exact Epoch 618 mean merge from delta_618_mean.npy or deltas_w{0,1,2,3}.npy
+    mean_path = "/da/epoch8b/delta_618_mean.npy"
+    if os.path.exists(mean_path):
+        mean_arr = np.load(mean_path, mmap_mode="r")
+        with torch.no_grad():
+            for li, dp in enumerate(down_projs):
+                avg = torch.tensor(np.array(mean_arr[li]), device=device, dtype=torch.float32)
+                q = q_0[li]
+                avg = avg - (avg @ q) @ q.T
+                dp.weight.copy_((dp.weight.float() + avg).to(torch.bfloat16))
+        del mean_arr
+    else:
+        w_arrs = [np.load(f"/da/epoch8b/deltas_w{wi}.npy", mmap_mode="r") for wi in range(4)]
+        with torch.no_grad():
+            for li, dp in enumerate(down_projs):
+                avg = torch.stack(
+                    [
+                        torch.tensor(np.array(w_arrs[wi][li]), device=device, dtype=torch.float32)
+                        for wi in range(4)
+                    ],
+                    dim=0,
+                ).mean(dim=0)
+                q = q_0[li]
+                avg = avg - (avg @ q) @ q.T
+                dp.weight.copy_((dp.weight.float() + avg).to(torch.bfloat16))
+        del w_arrs
 
     # Collect GSM8K calibration activations under W_618 to absorb into Q_621
     calib_acts = [[] for _ in range(n_layers)]
@@ -253,7 +264,14 @@ def _derive_svd_lora_a(model, tok, down_projs, q_basis, calib, device, lora_rank
 
 @app.function(image=image, gpu="H100", timeout=3600, volumes={"/cache": vol, "/da": davol})
 def train_chain_worker(
-    worker_idx: int, seed: int, shard_offset: int, q_row_major: list[float]
+    worker_idx: int,
+    seed: int,
+    shard_offset: int,
+    q_row_major: list[float],
+    epoch_id: int = 621,
+    shard_size: int = 160,
+    lr: float = 1.5e-3,
+    clip_norm: float = 0.35,
 ) -> dict:
     import numpy as np
     import torch
@@ -287,9 +305,9 @@ def train_chain_worker(
     )
 
     train_items, _ = load_math_splits()
-    shard = train_items[shard_offset : shard_offset + 160]
-    calib = train_items[640:672]
-    lora_rank, lr = 32, 1.5e-3
+    shard = train_items[shard_offset : shard_offset + shard_size]
+    calib = train_items[1280:1312] if shard_size > 160 else train_items[640:672]
+    lora_rank = 32
     lora_a, svd_energy_l0 = _derive_svd_lora_a(
         model, tok, down_projs, q_621, calib, device, lora_rank
     )
@@ -397,8 +415,8 @@ def train_chain_worker(
             q = q_621[li]
             dw = dw - (dw @ q) @ q.T
             nrm = float(torch.linalg.norm(dw).item())
-            if nrm > 0.35:
-                dw = dw * (0.35 / nrm)
+            if nrm > clip_norm:
+                dw = dw * (clip_norm / nrm)
             deltas.append(dw.to(torch.bfloat16).cpu())
         last_dw = deltas[-1].float().to(device)
         leak_sq = float(((last_dw @ q_621[-1]) ** 2).sum().item())
@@ -406,14 +424,19 @@ def train_chain_worker(
     payload = b"".join(d.float().numpy().tobytes() for d in deltas)
     factors_sha = hashlib.sha256(payload).hexdigest()
 
-    os.makedirs("/da/epoch621_chain", exist_ok=True)
-    torch.save([b.cpu() for b in lora_b_bf16], f"/da/epoch621_chain/lora_b_w{worker_idx}.pt")
+    da_dir = f"/da/epoch{epoch_id}_chain"
+    os.makedirs(da_dir, exist_ok=True)
+    torch.save([b.cpu() for b in lora_b_bf16], f"{da_dir}/lora_b_w{worker_idx}.pt")
     davol.commit()
 
     q_orth = np.asarray(q_row_major, dtype=np.float64).reshape(64, 8)
-    w_comp = deltas[-1][:16, :64].float().numpy().astype(np.float64)
-    w_comp = w_comp - (w_comp @ q_orth) @ q_orth.T
-    w_comp = w_comp * (0.8 / (float(np.linalg.norm(w_comp)) + 1e-12))
+    ml_deltas = []
+    for li in range(n_layers):
+        wl = deltas[li][:16, :64].float().numpy().astype(np.float64)
+        wl = wl - (wl @ q_orth) @ q_orth.T
+        wl = wl * (0.8 / (float(np.linalg.norm(wl)) + 1e-12))
+        ml_deltas.append(wl.reshape(-1).tolist())
+    w_comp_list = ml_deltas[-1]
 
     return {
         "worker_idx": worker_idx,
@@ -428,13 +451,19 @@ def train_chain_worker(
         "lora_a_sha": a_sha,
         "factors_sha256": factors_sha,
         "measured_leak_sq": leak_sq,
-        "compact_delta": w_comp.reshape(-1).tolist(),
+        "compact_delta": w_comp_list,
+        "multi_layer_deltas_36": ml_deltas,
         "elapsed_s": round(time.time() - t0, 1),
     }
 
 
-@app.function(image=image, gpu="H100", timeout=3600, volumes={"/cache": vol, "/da": davol})
-def govern_chain(worker_results: list[dict]) -> dict:
+@app.function(image=image, gpu="H100", timeout=5400, volumes={"/cache": vol, "/da": davol})
+def govern_chain(
+    worker_results: list[dict],
+    epoch_id: int = 621,
+    shard_size: int = 160,
+    clip_norm: float = 0.35,
+) -> dict:
     import torch
     import torch.nn.functional as F
 
@@ -493,7 +522,7 @@ def govern_chain(worker_results: list[dict]) -> dict:
                 rewards.append(sum(rs) / len(rs))
         return rewards
 
-    def eval_math(items, batch_size=64, max_new=256, k_samples=8):
+    def eval_math(items, batch_size=64, max_new=256, k_samples=4):
         rewards = []
         for bs in range(0, len(items), batch_size):
             batch = items[bs : bs + batch_size]
@@ -565,15 +594,16 @@ def govern_chain(worker_results: list[dict]) -> dict:
     w618_cpu = [dp.weight.detach().to("cpu", dtype=torch.bfloat16).clone() for dp in down_projs]
 
     train_items, test_items = load_math_splits()
-    calib = train_items[640:672]
+    calib = train_items[1280:1312] if shard_size > 160 else train_items[640:672]
     lora_a, _ = _derive_svd_lora_a(model, tok, down_projs, q_621, calib, device, 32)
 
     worker_deltas = []
     binding = {"hash_verified": [], "hash_failed": [], "lora_b_verified": []}
+    da_dir = f"/da/epoch{epoch_id}_chain"
     for wr in worker_results:
         wi = wr["worker_idx"]
         lb_list = torch.load(
-            f"/da/epoch621_chain/lora_b_w{wi}.pt", map_location=device, weights_only=True
+            f"{da_dir}/lora_b_w{wi}.pt", map_location=device, weights_only=True
         )
         deltas_w = []
         with torch.no_grad():
@@ -582,8 +612,8 @@ def govern_chain(worker_results: list[dict]) -> dict:
                 q = q_621[li]
                 dw = dw - (dw @ q) @ q.T
                 nrm = float(torch.linalg.norm(dw).item())
-                if nrm > 0.35:
-                    dw = dw * (0.35 / nrm)
+                if nrm > clip_norm:
+                    dw = dw * (clip_norm / nrm)
                 deltas_w.append(dw.to(torch.bfloat16).cpu())
         payload = b"".join(d.float().numpy().tobytes() for d in deltas_w)
         h = hashlib.sha256(payload).hexdigest()
@@ -605,7 +635,7 @@ def govern_chain(worker_results: list[dict]) -> dict:
     holdout = test_items[0:1000]
     reserve = test_items[1000:1319]
 
-    print("[chain-gov] PRE (W_618) MATH (n=1000+319, k=8) + GSM8K (n=300, k=4)...", flush=True)
+    print("[chain-gov] PRE (W_618) MATH (n=1000+319, k=4) + GSM8K (n=300, k=4)...", flush=True)
     pre_math_holdout = eval_math(holdout)
     pre_math_reserve = eval_math(reserve)
     w618_gsm8k = eval_gsm8k(gsm8k_eval_items)
@@ -615,7 +645,7 @@ def govern_chain(worker_results: list[dict]) -> dict:
         for li, dp in enumerate(down_projs):
             dp.weight.copy_((w618_cpu[li].float().to(device) + merged[li]).to(torch.bfloat16))
 
-    print("[chain-gov] POST (W_621) MATH (n=1000+319, k=8) + GSM8K (n=300, k=4)...", flush=True)
+    print("[chain-gov] POST (W_621) MATH (n=1000+319, k=4) + GSM8K (n=300, k=4)...", flush=True)
     post_math_holdout = eval_math(holdout)
     post_math_reserve = eval_math(reserve)
     w621_gsm8k = eval_gsm8k(gsm8k_eval_items)
@@ -628,9 +658,9 @@ def govern_chain(worker_results: list[dict]) -> dict:
 
     del base_w0_cpu
     return {
-        "benchmark": f"ContinualChain(Epoch618:GSM8K -> Epoch621:{DATASET_ID})",
+        "benchmark": f"ContinualChain(Epoch618:GSM8K -> Epoch{epoch_id}:{DATASET_ID})",
         "model": MODEL_ID,
-        "epoch_id": 621,
+        "epoch_id": epoch_id,
         "parent_epoch_id": 618,
         "q_621_rank": int(q_621[0].shape[1]),
         "q_621_sha": q_sha,
@@ -640,7 +670,7 @@ def govern_chain(worker_results: list[dict]) -> dict:
         "genuine_metrics": {
             "n_holdout": len(holdout),
             "n_reserve": len(reserve),
-            "k_samples": 8,
+            "k_samples": 4,
             "pre_holdout_acc": sum(pre_math_holdout) / len(pre_math_holdout),
             "post_holdout_acc": sum(post_math_holdout) / len(post_math_holdout),
             "paired_holdout_mean_diff": sum(paired) / len(paired),
@@ -673,24 +703,35 @@ def govern_chain(worker_results: list[dict]) -> dict:
 
 
 @app.local_entrypoint()
-def main(eval_only: bool = False):
-    out_dir = REPO / "benchmarks/b6_multihost_wan/epoch621_chain"
+def main(
+    eval_only: bool = False,
+    epoch_id: int = 621,
+    shard_size: int = 160,
+    lr: float = 1.5e-3,
+    clip_norm: float = 0.35,
+):
+    out_dir = REPO / f"benchmarks/b6_multihost_wan/epoch{epoch_id}_chain"
     out_dir.mkdir(parents=True, exist_ok=True)
     spec_path = REPO / "benchmarks/b6_multihost_wan/epoch8b_workspace/mesh_spec_8b.json"
     spec = json.loads(spec_path.read_text())
     q_row_major = spec["q_row_major"]
 
-    if eval_only and (out_dir / "workers_621.json").exists():
-        worker_results = json.loads((out_dir / "workers_621.json").read_text())
+    w_file = out_dir / f"workers_{epoch_id}.json"
+    if eval_only and w_file.exists():
+        worker_results = json.loads(w_file.read_text())
         print(
-            f"[epoch621] Reusing {len(worker_results)} saved continual-chain workers...",
+            f"[epoch{epoch_id}] Reusing {len(worker_results)} saved continual-chain workers...",
             flush=True,
         )
     else:
-        args = [(i, 2000 + i, i * 160, q_row_major) for i in range(4)]
+        seed_base = 2000 + (epoch_id - 621) * 100
+        args = [
+            (i, seed_base + i, i * shard_size, q_row_major, epoch_id, shard_size, lr, clip_norm)
+            for i in range(4)
+        ]
         print(
-            "[epoch621] Launching 4 parallel H100 continual-chain workers "
-            "(W_618 GSM8K -> Q_621 rank-288 -> MATH RLVR)...",
+            f"[epoch{epoch_id}] Launching 4 parallel H100 continual-chain workers "
+            f"(W_618 GSM8K -> Q_621 rank-288 -> MATH RLVR, shard={shard_size}, lr={lr})...",
             flush=True,
         )
         worker_results = list(train_chain_worker.starmap(args))
@@ -701,14 +742,14 @@ def main(eval_only: bool = False):
                 f"leak={wr['measured_leak_sq']:.3e}, {wr['elapsed_s']}s",
                 flush=True,
             )
-        (out_dir / "workers_621.json").write_text(json.dumps(worker_results, indent=2))
+        w_file.write_text(json.dumps(worker_results, indent=2))
 
-    print("[epoch621] Launching H100 dual-domain continual governor...", flush=True)
-    gov = govern_chain.remote(worker_results)
-    (out_dir / "governor_621_result.json").write_text(json.dumps(gov, indent=2))
+    print(f"[epoch{epoch_id}] Launching H100 dual-domain continual governor...", flush=True)
+    gov = govern_chain.remote(worker_results, epoch_id, shard_size, clip_norm)
+    (out_dir / f"governor_{epoch_id}_result.json").write_text(json.dumps(gov, indent=2))
     gm = gov["genuine_metrics"]
     print(
-        f"[epoch621] DONE! hash_verified={gov['hash_binding']['hash_verified']}\n"
+        f"[epoch{epoch_id}] DONE! hash_verified={gov['hash_binding']['hash_verified']}\n"
         f"  MATH holdout: {gm['pre_holdout_acc']:.4f} -> {gm['post_holdout_acc']:.4f} "
         f"(+{gm['paired_holdout_mean_diff'] * 100:.2f}pp)\n"
         f"  MATH reserve: {gm['pre_reserve_acc']:.4f} -> {gm['post_reserve_acc']:.4f} "

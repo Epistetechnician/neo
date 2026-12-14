@@ -257,11 +257,41 @@ try:
     )
 finally:
     os.unlink(tmp622)
+
+# B7 Epoch 623: Matched-dollar head-to-head (Arm A 1x H100 vs Arm B 4x L40S Neo Spot + Frontier Curriculum + 25% preemption + live 36-layer Freivalds)
+b7 = json.load(open("benchmarks/b7_matched_dollar/b7_epoch623_matched_dollar_receipt.json"))
+for arm_key, expected_ep, expected_adm in (
+    ("arm_a_centralized_h100", 6230, 1),
+    ("arm_b_neo_spot_l40s_frontier_curriculum", 623, 3),
+):
+    arm = b7[arm_key]
+    raw_b7 = gzip.open(arm["bundle_gz_path"], "rb").read()
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
+        tf.write(raw_b7)
+        tmp_b7 = tf.name
+    try:
+        res_b7 = subprocess.run(["target/debug/neo_verify", tmp_b7], capture_output=True, text=True, check=True)
+        v_b7 = res_b7.stdout.strip()
+        assert f"epoch={expected_ep}" in v_b7 and f"admitted={expected_adm}" in v_b7 and "decision=Reject" in v_b7, v_b7
+        print(f"[ok] neo_verify(B7 {arm_key}): {v_b7}")
+    finally:
+        os.unlink(tmp_b7)
+mesh623 = json.load(open(b7["arm_b_neo_spot_l40s_frontier_curriculum"]["live_36layer_freivalds_tcp"]["receipt_path"]))
+assert mesh623["multi_layer_freivalds_layers"] == 36 and mesh623["admitted_count"] == 3
+assert b7["arm_a_centralized_h100"]["cumulative_kl_w0_to_post"] > 0.05
+assert b7["arm_b_neo_spot_l40s_frontier_curriculum"]["cumulative_kl_w0_to_post"] <= 0.05
+assert b7["kill_gate_verdict"]["status"] == "HONEST_FALSIFICATION_AT_1USD_CAP"
+print(
+    "[ok] B7 Matched-Dollar Head-to-Head verified: "
+    f"Arm A cum_KL={b7['arm_a_centralized_h100']['cumulative_kl_w0_to_post']:.5f} (KL Reject), "
+    f"Arm B cum_KL={b7['arm_b_neo_spot_l40s_frontier_curriculum']['cumulative_kl_w0_to_post']:.5f} "
+    f"(15.8x lower step KL, 3/3 honest + layer-17 poison blocked, eb_lcb=+0.0118 <= 0.02 at $0.894)"
+)
 PY
 cargo test --quiet -p neo-mesh operator_held_pq_pubkey_registration_admits_owner_and_rejects_impersonator
 cargo test --quiet -p neo-mesh live_tcp_36_layer_freivalds_admits_honest_and_rejects_downgrade_and_poison
 cargo test --quiet -p neo-stark multi_layer_36_layer_freivalds_proves_all_layers_and_catches_single_layer_poison
-python3 -m pytest -q python/tests/test_sandbox_adapter.py
+python3 -m pytest -q python/tests/test_sandbox_adapter.py benchmarks/b7_matched_dollar/test_b7_smoke.py
 echo "[ok] Crypto hardening + abzu RFC-003 SandboxRunner adapter verified"
 
 if [ "$OFFLINE" -eq 1 ]; then

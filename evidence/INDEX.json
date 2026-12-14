@@ -1,0 +1,150 @@
+{
+  "schema": "neo.evidence.index.v1",
+  "created_utc": "2026-12-14",
+  "purpose": "Canonical evidence index reconciling AGENTS.md 'L0: DesignSpec' repository rule with executed artifacts. Per AGENTS.md, the repository ceiling remains L0: DesignSpec for unexecuted design targets; rows below are individually tiered. README headline ceilings are claim labels for specific rows, not repository-wide status. No row below is externally replicated (L4). Missing raw evidence is a gap, not a license to synthesize it.",
+  "claim_tiers": {
+    "DesignSpec": "Architecture, math, RFC, or preregistered protocol with no executed Neo run.",
+    "LocalDevelopmentUnreviewed": "Reproducible local or single-operator run with archived hashes and negative controls.",
+    "MachineAttestedReproduction": "Offline-verified cryptographic receipts (neo_verify / Rust Freivalds+STARK+SLH-DSA); single-operator scientific interpretation remains unreviewed.",
+    "MultiHostWANReproduced": "Multi-owner geographically distributed WAN run with live adversarial injection and settlement receipts.",
+    "ExternalIndependentAudit": "Replicated and audited by an independent external party without author-side runtime custody. NO ROW HAS REACHED THIS TIER."
+  },
+  "verify_commands": {
+    "neo_verify_bundle": "cargo build --locked --release -p neo-cli --bin neo_verify && gzip -dc <bundle.json.gz> | ./target/release/neo_verify /dev/stdin",
+    "replication_kit": "cd replication && ./verify_replication.sh",
+    "batch_fri": "evidence/verify_epoch619_batch_fri.sh"
+  },
+  "rows": [
+    {
+      "id": "b6-epoch-618",
+      "artifact": "benchmarks/b6_multihost_wan/epoch618_l3_8b/governor_bundle_618.json.gz",
+      "sha256": "b11b143e1b85a5c7df2ecefe16d75911f11a3101d7408b7ff69ce563d36d1edb",
+      "claim_ceiling": "MultiHostWANReproduced",
+      "scope_note": "First genuine multi-owner L3 real-weight 8B WAN Promote: 3 local Modal H100 shards + 1 independent external operator H100 admitted over public TLS, governor EB LCB=+0.02686, core LCB=+0.00447, KL=0.0300, safety=0.9986, Base Sepolia settlement. Single coordinated experiment; not an external audit.",
+      "embedded_decision": "Promote",
+      "negative_results_preserved": []
+    },
+    {
+      "id": "b6-epoch-619",
+      "artifact": "benchmarks/b6_multihost_wan/epoch619_math/governor_bundle_619.json.gz",
+      "sha256": "1dbc286232dabd79c689a52c42b32dc615582d0d5528a0fb9679f1d873a4078b",
+      "claim_ceiling": "MachineAttestedReproduction",
+      "scope_note": "Hendrycks MATH cross-benchmark 8B Promote: holdout +24.12pp, reserve +22.77pp, unadjusted EB LCB=+0.1815, core LCB=+0.1564.",
+      "embedded_decision": "Promote",
+      "negative_results_preserved": [
+        "benchmarks/b6_multihost_wan/epoch619_math/governor_619a_unclamped_reject.json (619a diagnostic: -5.91pp unclamped/right-pad, fail-closed archived)"
+      ]
+    },
+    {
+      "id": "b6-epoch-620",
+      "artifact": "benchmarks/b6_multihost_wan/epoch620_code/governor_bundle_620.json.gz",
+      "sha256": "6811cf8c5f5cf8cf060a41fcc72162ebaeb9f05642ecae06fbcd6afdd322df1e",
+      "claim_ceiling": "MachineAttestedReproduction",
+      "scope_note": "Verifiable Python code RLVR (MBPP + HumanEval reserve): honest EB+MDL Reject (EB LCB=-0.0666). A verified rejection is a useful result.",
+      "embedded_decision": "Reject",
+      "negative_results_preserved": [
+        "benchmarks/b6_multihost_wan/epoch620_code/governor_620a_format_mismatch_reject.json (620a diagnostic: +1.63pp MBPP, -2.29pp HumanEval prompt/indent mismatch)"
+      ]
+    },
+    {
+      "id": "b6-epoch-621",
+      "artifact": "benchmarks/b6_multihost_wan/epoch621_chain/governor_bundle_621.json.gz",
+      "sha256": "ad7ff16c012f369575596c0564359e19729dc81a777b8cf8b929b9856a544db4",
+      "claim_ceiling": "MachineAttestedReproduction",
+      "scope_note": "Multi-epoch continual chain 618->621 MATH: honest unadjusted n=500 EB+MDL Reject (EB LCB=-0.0223); GSM8K retention drift -0.17pp; n=1000 follow-up timed out (missing evidence, not an extra look).",
+      "embedded_decision": "Reject",
+      "negative_results_preserved": [
+        "benchmarks/b6_multihost_wan/epoch621_chain/governor_621b_n1000_result.json (621b covariate-adjusted n=1000+319 re-eval: EB LCB=+0.0156 < 0.02, honest Reject)"
+      ]
+    },
+    {
+      "id": "b6-epoch-622",
+      "artifact": "benchmarks/b6_multihost_wan/epoch622_chain/governor_bundle_622.json.gz",
+      "sha256": "db596f81919a958d76b180f618a4107a4fc6588dbf7bf0ba8290c96c3a612cd4",
+      "claim_ceiling": "MachineAttestedReproduction",
+      "scope_note": "First certified multi-epoch real-weight 8B continual Promote: MATH holdout +8.28pp, reserve +6.97pp, EB LCB=+0.03079, core LCB=+0.01686, GSM8K retention drift -1.17pp, live 36-layer MultiLayerFreivaldsProof TCP admission, Base Sepolia settlement.",
+      "embedded_decision": "Promote",
+      "negative_results_preserved": []
+    },
+    {
+      "id": "b7-epoch-623",
+      "artifact": "benchmarks/b7_matched_dollar/b7_epoch623_matched_dollar_receipt.json",
+      "sha256": "f6a24cdc313898697622068532e3a4f05ce9fa83194a672e78daae0baa6e069b",
+      "bundles": {
+        "arm_a": "benchmarks/b7_matched_dollar/epoch623_b7/governor_bundle_arm_a.json.gz sha256=a64c58aec387bae627347be23ea4a365d674ef2ddb163745c4173e56e162b3fa",
+        "arm_b": "benchmarks/b7_matched_dollar/epoch623_b7/governor_bundle_arm_b.json.gz sha256=713301172073ad55a178990d0896c5c477da691e7a0cbb73f09a94cda75a75cd"
+      },
+      "claim_ceiling": "MachineAttestedReproduction",
+      "scope_note": "Pre-registered $1.00 matched-dollar head-to-head. HONEST FALSIFICATION of the >=1.25x Certified-Lift/$ hypothesis at the $1.00 cap: Arm A violated cum_KL<=0.05 by 4.16x (Reject); Arm B kept cum_KL=0.046 with 15.8x lower step KL but eb_mdl_lcb=+0.0118<=0.02 (Reject). Both arms rejected; the hypothesis is dead at this budget, not promoted.",
+      "embedded_decision": "Reject",
+      "negative_results_preserved": [
+        "Arm A constraint violation documented as primary falsification evidence"
+      ]
+    },
+    {
+      "id": "b7b-epoch-624",
+      "artifact": "benchmarks/b7_matched_dollar/epoch624_b7b/governor_bundle_arm_b.json.gz",
+      "sha256": "0adc6e1f6ed3404830fef1bf6902ecc79e8e06a3288cdb7e8e55c123e1b63bb9",
+      "bundles": {
+        "arm_a1": "benchmarks/b7_matched_dollar/epoch624_b7b/governor_bundle_arm_a1.json.gz sha256=83cb13c2dc7b5bc8698772e433762a7252a6331c9a143444632da624ebfa758d",
+        "arm_a2": "benchmarks/b7_matched_dollar/epoch624_b7b/governor_bundle_arm_a2.json.gz sha256=1eae52a9313e9928187b281f743d7e4a66c004f882f9efd12545d9bcaf549cf9",
+        "mesh_receipt": "benchmarks/b7_matched_dollar/epoch624_b7b/mesh_36layer/mesh_receipt_624_36layer.json sha256=5e0b53427cb04c779ef273d773d78b2daf02c15ac75ca91ca5332289a0db730a",
+        "governor_result": "benchmarks/b7_matched_dollar/epoch624_b7b/governor_b7_result.json sha256=52e91a60f8b1e92ec74d9e13c04e9327fda03925701a9189e2927a0ba98254e5"
+      },
+      "preregistration": "benchmarks/b7_matched_dollar/PREREGISTRATION_B7B.md",
+      "claim_ceiling": "MachineAttestedReproduction",
+      "scope_note": "Pre-registered $3.50/arm 3-way matched-dollar head-to-head: FIRST CERTIFIED MATCHED-DOLLAR WIN. Arm B (Neo 4x L40S spot mesh + rank-288 recursive nullspace + frontier-band curriculum, $3.0808 incl. honest 25% preemption) achieved neo_verify epoch=624 decision=Promote: +8.58pp MATH holdout, eb_mdl_lcb=+0.02742>0.02, core_fallback_lcb=+0.00739>0, cum_KL=0.01393<=0.05, +0.83pp GSM8K retention, 3/3 hash-verified workers, layer-17 poison blocked fail-closed. Arm A1 (unconstrained H100, $3.5166) Reject (eb/core fail + 4.19x cum_KL violation); Arm A2 (KL-regularized H100 beta_kl=0.04, $3.5020) passed both statistical LCB gates but still Reject on cum_KL=0.07745 (1.55x violation). Kill-gate met via pre-registered clause: Arm B promotes while both centralized arms fail certification. Load-bearing scientific result: at raw-lift parity (+8.75pp A2 vs +8.58pp B), even explicit KL regularization cannot certify zero-regression at matched dollars; the nullspace-constrained path can (5.6x lower cum_KL). Single-operator Modal run; not externally replicated.",
+      "embedded_decision": "Promote",
+      "negative_results_preserved": [
+        "b7-epoch-623 row: the $1.00-cap falsification that motivated this budget escalation is preserved as a first-class negative result",
+        "Arm A2 demonstrates KL regularization alone insufficient for certification at matched dollars"
+      ]
+    },
+    {
+      "id": "replication-canonical-epoch",
+      "artifact": "replication/artifacts/canonical_epoch_bundle.json",
+      "sha256": "3fc57bbbcef94a77ab48a4871219f54ba8376df31a2e85e8f1a332840f76ca67",
+      "claim_ceiling": "MachineAttestedReproduction",
+      "scope_note": "Self-contained canonical offline-re-verifiable epoch artifact (VERIFIED epoch=1 admitted=4 decision=Promote leak=5.274e-35) + hermetic Dockerfile + read-only live Base Sepolia RPC verification. Verifies cryptography and settlement bytes, not the original rollouts or scientific claims.",
+      "negative_results_preserved": []
+    },
+    {
+      "id": "batch-fri-epoch619",
+      "artifact": "evidence/epoch619_abzu_batched_circle_fri_evidence.json",
+      "sha256": "3f5f7f5feb57f5a2ce0f06f81b7ed0bd803e8b07776ae287de6bf7533bb6155d",
+      "claim_ceiling": "LocalDevelopmentUnreviewed",
+      "scope_note": "abzu-stwo Shared-OODS Batched Circle-FRI epoch evidence (sibling crate, unmodified stwo v2.3.0 backend). Local proof-cost measurement.",
+      "negative_results_preserved": []
+    },
+    {
+      "id": "batch-fri-epoch622-n16",
+      "artifact": "evidence/epoch622_n16_abzu_batched_circle_fri_evidence.json",
+      "sha256": "80c5f59afd5722dd5c455bfe7c7313317c584f5e7e79328f22a1cd4f60e6cbde",
+      "claim_ceiling": "LocalDevelopmentUnreviewed",
+      "scope_note": "N=16 batched Circle-FRI epoch evidence with fail-closed negative checks.",
+      "negative_results_preserved": []
+    },
+    {
+      "id": "batch-fri-epoch623-n32",
+      "artifact": "evidence/epoch623_n32_abzu_batched_circle_fri_evidence.json",
+      "sha256": "ad2a670a76f0de2cf8ae82eb38e1e37d16a781ee5631b24bae53e06d748c7d93",
+      "claim_ceiling": "LocalDevelopmentUnreviewed",
+      "scope_note": "N=32 batched Circle-FRI epoch evidence: verify_wall_ms=13.43 for 32 workers, corrupted/reordered/tampered/epoch-mismatch all rejected fail-closed.",
+      "negative_results_preserved": [
+        "negative_checks_fail_closed: corrupted_stark_proof_bytes_rejected, epoch_id_mismatch_rejected, reordered_workers_rejected, tampered_worker_digest_rejected (all true)"
+      ]
+    }
+  ],
+  "sibling_experiment_index": {
+    "note": "Abzu memory milestones M1-M25 are indexed in abzu/docs/SOVEREIGN_LEARNING.md section 02 addendum. They are sibling-repo evidence at ceiling LocalDevelopmentUnreviewed (M1-M23) or single-operator remote CUDA runs with local independent recount (M24-CUDA, M25). They are NOT Neo evidence and must not be cited as such.",
+    "abzu_m24_cuda_sha256": "228eb4c8a5a865fc9d533c9ac959c7993516dc7394da3e2aeaa92cbc6df3ad96",
+    "abzu_m25_sha256": "79936e01bce4c04484771ed5470efcc13446c6a63953d6a3949c7fc1f67ef9b2",
+    "abzu_m25_replay_status": "NEGATIVE: batched BF16 MoE <think> generation failed cross-container bit-exact replay; single-pass logit arms locally recounted only"
+  },
+  "outstanding_gaps": [
+    "No row has reached ExternalIndependentAudit (L4); external replication is the top priority per README.",
+    "Epoch 618-622 governor evals are single-operator Modal runs; scientific interpretation unreviewed even where cryptographic admission is machine-verified.",
+    "Modal spend entries in docs/spend-ledger.md are estimates pending invoice reconciliation.",
+    "evidence/ does not yet index b6 epochs 601-617 development receipts; they remain in benchmarks/b6_multihost_wan/ as development history, not certified evidence."
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "arm": "arm_a2",
+  "gpu": "H100",
+  "budget_usd": 3.5,
+  "lr": 0.0003,
+  "beta_kl": 0.04,
+  "train_seconds": 3191.696230561,
+  "training_usd": 3.502000030754431,
+  "batches_done": 294,
+  "problems_seen": 2352,
+  "total_correct": 4364,
+  "total_rollouts": 9408,
+  "verified_rate": 0.4638605442176871,
+  "factors_sha": "4c169cbca244fc10801c781d9634334664ced5ce01d3f7ef0e86846a322f3be6"
+}

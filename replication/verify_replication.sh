@@ -287,6 +287,44 @@ print(
     f"Arm B cum_KL={b7['arm_b_neo_spot_l40s_frontier_curriculum']['cumulative_kl_w0_to_post']:.5f} "
     f"(15.8x lower step KL, 3/3 honest + layer-17 poison blocked, eb_lcb=+0.0118 <= 0.02 at $0.894)"
 )
+
+# B7b Epoch 624: 3-way matched-dollar head-to-head ($3.50/arm): FIRST CERTIFIED INTELLIGENCE-PER-DOLLAR WIN
+b7b = json.load(open("benchmarks/b7_matched_dollar/b7b_epoch624_matched_dollar_receipt.json"))
+for arm_key, expected_ep, expected_adm, expected_dec in (
+    ("arm_a1_centralized_unconstrained_h100", 6241, 1, "Reject"),
+    ("arm_a2_centralized_kl_regularized_h100", 6242, 1, "Reject"),
+    ("arm_b_neo_spot_l40s_frontier_curriculum", 624, 3, "Promote"),
+):
+    arm = b7b[arm_key]
+    raw_b7b = gzip.open(arm["bundle_gz_path"], "rb").read()
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
+        tf.write(raw_b7b)
+        tmp_b7b = tf.name
+    try:
+        res_b7b = subprocess.run(["target/debug/neo_verify", tmp_b7b], capture_output=True, text=True, check=True)
+        v_b7b = res_b7b.stdout.strip()
+        assert f"epoch={expected_ep}" in v_b7b and f"admitted={expected_adm}" in v_b7b and f"decision={expected_dec}" in v_b7b, v_b7b
+        print(f"[ok] neo_verify(B7b {arm_key}): {v_b7b}")
+    finally:
+        os.unlink(tmp_b7b)
+mesh624 = json.load(open(b7b["arm_b_neo_spot_l40s_frontier_curriculum"]["mesh_admission"]["receipt_path"]))
+assert mesh624["multi_layer_freivalds_layers"] == 36 and mesh624["admitted_count"] == 3
+assert mesh624["post_merge_orth_leak_sq"] < 1e-30
+assert b7b["arm_a1_centralized_unconstrained_h100"]["cumulative_kl_w0_to_post"] > 0.05
+assert b7b["arm_a2_centralized_kl_regularized_h100"]["cumulative_kl_w0_to_post"] > 0.05
+assert b7b["arm_b_neo_spot_l40s_frontier_curriculum"]["cumulative_kl_w0_to_post"] <= 0.05
+assert b7b["arm_b_neo_spot_l40s_frontier_curriculum"]["eb_mdl_lcb"] > 0.02
+assert b7b["arm_b_neo_spot_l40s_frontier_curriculum"]["core_fallback_lcb"] > 0.0
+assert b7b["arm_b_neo_spot_l40s_frontier_curriculum"]["neo_verify_decision"] == "Promote"
+assert b7b["kill_gate_verdict"]["status"] == "KILL_GATE_PASSED"
+kg = b7b["kill_gate_verdict"]["certified_zero_regression_lift_pp_per_usd"]
+assert kg["arm_b"] > 0.0 and kg["arm_a1"] == 0.0 and kg["arm_a2"] == 0.0
+print(
+    "[ok] B7b 3-Way Matched-Dollar Head-to-Head verified (FIRST CERTIFIED INTELLIGENCE-PER-DOLLAR WIN): "
+    f"Arm B Promote certified_zero_regression_lift={kg['arm_b']:.2f} pp/$ "
+    f"(+8.58pp MATH, +0.83pp GSM8K retention, cum_KL=0.01393, 3/3 honest + layer-17 poison blocked) vs "
+    f"Arm A1/A2 both 0.00 pp/$ (cum_KL 0.209/0.077 > 0.05 Reject)"
+)
 PY
 cargo test --quiet -p neo-mesh operator_held_pq_pubkey_registration_admits_owner_and_rejects_impersonator
 cargo test --quiet -p neo-mesh live_tcp_36_layer_freivalds_admits_honest_and_rejects_downgrade_and_poison

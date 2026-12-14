@@ -20,10 +20,10 @@
     "scheme_id": "abzu.batched_circle_fri_shared_oods.v1"
   },
   "timings_ms": {
-    "amortized_outer_prove_ms_per_worker": 184,
-    "outer_prove_ms": 739,
-    "prove_wall_ms": 60155.13,
-    "verify_wall_ms": 2.73
+    "amortized_outer_prove_ms_per_worker": 181,
+    "outer_prove_ms": 727,
+    "prove_wall_ms": 6698.9,
+    "verify_wall_ms": 2.66
   },
   "worker_count": 4,
   "workers": [

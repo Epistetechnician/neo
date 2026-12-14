@@ -1,0 +1,255 @@
+{
+  "batch_transcript_root_hex": "1cf17fc40b9ff2d3b59cf96387829116e77aac89410698a492a0b1d9be38f05e",
+  "claim_ceiling": "LocalDevelopmentUnreviewed",
+  "epoch_id": 623,
+  "negative_checks_fail_closed": {
+    "corrupted_stark_proof_bytes_rejected": true,
+    "epoch_id_mismatch_rejected": true,
+    "reordered_workers_rejected": true,
+    "tampered_worker_digest_rejected": true
+  },
+  "positive_verified": true,
+  "proof_blake3_hex": "e21781614ef66754739fb048ddcbcbee8a8c16c7d9f8b609d80452bea094e983",
+  "proof_bytes_len": 2045825,
+  "proof_bytes_per_worker": 63932,
+  "schema": "neo.evidence.batch_epoch_circle_fri.v1",
+  "sibling_backend": {
+    "crate": "abzu-stwo",
+    "prover_backend": "stwo v2.3.0 unmodified (Shared-OODS + True Batched Circle-FRI over M31/QM31)",
+    "repo": "abzu [Private]",
+    "scheme_id": "abzu.batched_circle_fri_shared_oods.v1"
+  },
+  "timings_ms": {
+    "amortized_outer_prove_ms_per_worker": 130,
+    "outer_prove_ms": 4185,
+    "prove_wall_ms": 69535.13,
+    "verify_wall_ms": 13.43
+  },
+  "worker_count": 32,
+  "workers": [
+    {
+      "factors_sha256": "9e467c4c510516e698ee73678febc57da1e12ded8707fb94369b4805e294d793",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.126635033685489e-8,
+      "worker_idx": 0
+    },
+    {
+      "factors_sha256": "c2b6760cd4621cf4a87b538aff5b7de3905f7189147eddb2328a1b81706e710b",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.164405353890288e-8,
+      "worker_idx": 1
+    },
+    {
+      "factors_sha256": "fe7674b97f436ed326908a9d676cb4fd9297c69f52486a9cee14f2efd10f58fa",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.1033164421833135e-8,
+      "worker_idx": 2
+    },
+    {
+      "factors_sha256": "4504a1963d7d22616087c29a8774bf424603c8bd9557ef8d19790245a03f346a",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.0960294711567264e-8,
+      "worker_idx": 3
+    },
+    {
+      "factors_sha256": "b4abcefa61e1b7a89bf63660ca46307160923e5f53d0b738622946c3ed39ec18",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.126635033685489e-8,
+      "worker_idx": 4
+    },
+    {
+      "factors_sha256": "760c1d06d81c9de064e7df0ab935c31fbadc69fa8a95acde5a3cd7ba5b1d4121",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.164405353890288e-8,
+      "worker_idx": 5
+    },
+    {
+      "factors_sha256": "c943d8341e0ebed29ffda531e625aa004f8eddffb4c57b8c63e5c7030647c66d",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.1033164421833135e-8,
+      "worker_idx": 6
+    },
+    {
+      "factors_sha256": "85e8dd4fd07f08fca64b5353dca19a18e946c7849817623a6ee13ca6708f5313",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.0960294711567264e-8,
+      "worker_idx": 7
+    },
+    {
+      "factors_sha256": "24229c95072af93b4d60b72be31ae0510a9ddb505bbce905173a37beb8459b30",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.126635033685489e-8,
+      "worker_idx": 8
+    },
+    {
+      "factors_sha256": "f1afab7c9d089b8debfee89601bf7acefc59bc546290d85c148ef94cd60363eb",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.164405353890288e-8,
+      "worker_idx": 9
+    },
+    {
+      "factors_sha256": "0fa63de39d3aa0c727f468921e435dcf63cd49c8f1186d9eae363c2883dc291d",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.1033164421833135e-8,
+      "worker_idx": 10
+    },
+    {
+      "factors_sha256": "524e3d936f7218c423e3f9aed169b9e78770bc69eab8594abcf82d8950f81553",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.0960294711567264e-8,
+      "worker_idx": 11
+    },
+    {
+      "factors_sha256": "dc4b73930381fe44b8b848b06c65b9342a2fb0e7aca58e7bf6c186bd661383dc",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.126635033685489e-8,
+      "worker_idx": 12
+    },
+    {
+      "factors_sha256": "b612903991d34e51627757727e84338904740f8cd49ec705209c4974a4558eec",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.164405353890288e-8,
+      "worker_idx": 13
+    },
+    {
+      "factors_sha256": "e4ad1b5755df4d2785f86359d6cfdd88ef71c32773d59edbd89f146884dcff92",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.1033164421833135e-8,
+      "worker_idx": 14
+    },
+    {
+      "factors_sha256": "5eb7f6a408bb02f1d4602e4b038f9ae7944eadda0d4d03024bbca79d92e3966a",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.0960294711567264e-8,
+      "worker_idx": 15
+    },
+    {
+      "factors_sha256": "343ea2d9f704218c798c6d079f552135b493c89fd0d31424dd3e370282b11455",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.126635033685489e-8,
+      "worker_idx": 16
+    },
+    {
+      "factors_sha256": "d8325fb37925d00bc75fbbe341979276de3b5e406d7ad8eb6c321caebb79ba32",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.164405353890288e-8,
+      "worker_idx": 17
+    },
+    {
+      "factors_sha256": "38a5a389566587f5f37533ef1bcbded1ca82a1679927f65d687234b8c4ba6fff",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.1033164421833135e-8,
+      "worker_idx": 18
+    },
+    {
+      "factors_sha256": "976da1e48b744bf51984dff625ff2b86be516422c66e90d95ad8be025eed1bb6",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.0960294711567264e-8,
+      "worker_idx": 19
+    },
+    {
+      "factors_sha256": "c4b8f8aa74c5ddf27b64ca9af17e2cda7f7893ae98933531f1e3ad6a75abf0f6",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.126635033685489e-8,
+      "worker_idx": 20
+    },
+    {
+      "factors_sha256": "4d666c420fe36e30b230a8c81db257433ac53b69aaac1810fe4ecb35e7734f8b",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.164405353890288e-8,
+      "worker_idx": 21
+    },
+    {
+      "factors_sha256": "1bc9c3c68abb94d33b08af442069cc75a745cd47911166b80c001770b3a4a513",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.1033164421833135e-8,
+      "worker_idx": 22
+    },
+    {
+      "factors_sha256": "3bd847a67d66108e587fcfe625255e6f62d332f68bf0ecd3193d8527f1d72c7e",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.0960294711567264e-8,
+      "worker_idx": 23
+    },
+    {
+      "factors_sha256": "3ad87bfd5b8e59965e012ea58c58eb680a63b77012cd697ef229bccbbb0d0faa",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.126635033685489e-8,
+      "worker_idx": 24
+    },
+    {
+      "factors_sha256": "38aa7f24b73fa7e6829b940322001e3dc603db114bd3c995f77fdebcebeed32e",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.164405353890288e-8,
+      "worker_idx": 25
+    },
+    {
+      "factors_sha256": "4136d66930d6cd6bc6643e3836b95066caefa2cc9a025a9140000d460a0bdaaa",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.1033164421833135e-8,
+      "worker_idx": 26
+    },
+    {
+      "factors_sha256": "2d911fb888f1edbea4359022aeb76c8b0e80e9542bbb265054e08892c3f1e680",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.0960294711567264e-8,
+      "worker_idx": 27
+    },
+    {
+      "factors_sha256": "a391d362417bd79a7bdbeb4db5057cfacc01d7e71e2131e7348a40f903730fe6",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.126635033685489e-8,
+      "worker_idx": 28
+    },
+    {
+      "factors_sha256": "d7cba4ec182c4c8bb7c654dc443906c3924cfbfbf3936dbe96479fd0a0b6b3dd",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 89,
+      "measured_leak_sq": 4.164405353890288e-8,
+      "worker_idx": 29
+    },
+    {
+      "factors_sha256": "f9567b73a350e6241e245412b5503c480a88f233ce30a47f35eb072fb5b9e93f",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.1033164421833135e-8,
+      "worker_idx": 30
+    },
+    {
+      "factors_sha256": "f9db94f604931bf99b76a04fff4cb7ffec8aeb6dc1203b58dde0938031a9a7eb",
+      "leak_bound_q31": 1000000,
+      "measured_leak_q31": 88,
+      "measured_leak_sq": 4.0960294711567264e-8,
+      "worker_idx": 31
+    }
+  ]
+}

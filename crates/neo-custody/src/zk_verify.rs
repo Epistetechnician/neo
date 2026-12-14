@@ -580,4 +580,60 @@ mod tests {
                 .expect("batch_transcript_root_hex")
         );
     }
+
+    #[test]
+    fn scaling_n16_n32_abzu_evidence_artifacts_match_canonical_blake3_transcript_roots() {
+        let root_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cases = [
+            (
+                "evidence/epoch622_n16_abzu_batched_circle_fri_evidence.json",
+                622u64,
+                16usize,
+            ),
+            (
+                "evidence/epoch623_n32_abzu_batched_circle_fri_evidence.json",
+                623u64,
+                32usize,
+            ),
+        ];
+        for (rel, expected_epoch, expected_n) in cases {
+            let ev: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(root_dir.join(rel)).expect("read scaling evidence"),
+            )
+            .expect("parse scaling evidence");
+            assert_eq!(ev["epoch_id"].as_u64(), Some(expected_epoch));
+            assert_eq!(ev["worker_count"].as_u64(), Some(expected_n as u64));
+            assert_eq!(ev["positive_verified"].as_bool(), Some(true));
+            let neg = ev["negative_checks_fail_closed"]
+                .as_object()
+                .expect("negative_checks_fail_closed");
+            assert_eq!(neg.len(), 4);
+            assert!(neg.values().all(|v| v.as_bool() == Some(true)));
+
+            let ev_workers = ev["workers"].as_array().expect("workers");
+            assert_eq!(ev_workers.len(), expected_n);
+            let mut digests = Vec::with_capacity(expected_n);
+            for (idx, w) in ev_workers.iter().enumerate() {
+                assert_eq!(w["worker_idx"].as_u64(), Some(idx as u64));
+                let h_hex = w["factors_sha256"].as_str().expect("factors_sha256");
+                let mut arr = [0u8; 32];
+                for (i, chunk) in h_hex.as_bytes().chunks_exact(2).enumerate() {
+                    let s = std::str::from_utf8(chunk).expect("utf8 hex");
+                    arr[i] = u8::from_str_radix(s, 16).expect("hex byte");
+                }
+                digests.push(arr);
+            }
+            let recomputed = DeterministicBatchEpochProofEngine::compute_batch_transcript_root(
+                expected_epoch,
+                &digests,
+            );
+            let recomputed_hex: String = recomputed.iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(
+                recomputed_hex,
+                ev["batch_transcript_root_hex"]
+                    .as_str()
+                    .expect("batch_transcript_root_hex")
+            );
+        }
+    }
 }

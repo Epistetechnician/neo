@@ -1,0 +1,385 @@
+{
+  "entries": [
+    {
+      "difficulty_band": "calibration",
+      "erdos_number": null,
+      "prize": null,
+      "reference_proof_lean": "by omega",
+      "requires_mathlib": false,
+      "source_kind": "calibration_stdlib",
+      "statement_lean": "theorem cal_nat_add_comm (a b : Nat) : a + b = b + a",
+      "statement_sha256": "2d0cf2eec16b0d83dc1e3dcd3e56300477f610b2795de0826e1b57f5abb2762f",
+      "status": "solvable_calibration",
+      "tags": [
+        "calibration",
+        "arithmetic",
+        "nat"
+      ],
+      "task_id": "d8_cal_nat_add_comm",
+      "theorem_name": "cal_nat_add_comm",
+      "upstream_commit_sha": null,
+      "upstream_file_sha256": null,
+      "upstream_path": null,
+      "upstream_repo": null
+    },
+    {
+      "difficulty_band": "calibration",
+      "erdos_number": null,
+      "prize": null,
+      "reference_proof_lean": "by omega",
+      "requires_mathlib": false,
+      "source_kind": "calibration_stdlib",
+      "statement_lean": "theorem cal_nat_add_assoc (a b c : Nat) : (a + b) + c = a + (b + c)",
+      "statement_sha256": "5d4de836eeb4e35891829e64faffe13b0927ab0fec9cfec5ab5e97692841b0a9",
+      "status": "solvable_calibration",
+      "tags": [
+        "calibration",
+        "arithmetic",
+        "nat"
+      ],
+      "task_id": "d8_cal_nat_add_assoc",
+      "theorem_name": "cal_nat_add_assoc",
+      "upstream_commit_sha": null,
+      "upstream_file_sha256": null,
+      "upstream_path": null,
+      "upstream_repo": null
+    },
+    {
+      "difficulty_band": "calibration",
+      "erdos_number": null,
+      "prize": null,
+      "reference_proof_lean": "by exact Nat.mul_comm a b",
+      "requires_mathlib": false,
+      "source_kind": "calibration_stdlib",
+      "statement_lean": "theorem cal_nat_mul_comm (a b : Nat) : a * b = b * a",
+      "statement_sha256": "df3667df425b08a2af4b87fda587bf92220d8183d14a78fb5ce8a5a8ab4e03a0",
+      "status": "solvable_calibration",
+      "tags": [
+        "calibration",
+        "arithmetic",
+        "nat"
+      ],
+      "task_id": "d8_cal_nat_mul_comm",
+      "theorem_name": "cal_nat_mul_comm",
+      "upstream_commit_sha": null,
+      "upstream_file_sha256": null,
+      "upstream_path": null,
+      "upstream_repo": null
+    },
+    {
+      "difficulty_band": "calibration",
+      "erdos_number": null,
+      "prize": null,
+      "reference_proof_lean": "by simp",
+      "requires_mathlib": false,
+      "source_kind": "calibration_stdlib",
+      "statement_lean": "theorem cal_list_append_nil {\u03b1 : Type} (xs : List \u03b1) : xs ++ [] = xs",
+      "statement_sha256": "5b7e5ab4e8d93fa79477403193f9a0519483a5635cfb3b9568b6de0d8697b4e5",
+      "status": "solvable_calibration",
+      "tags": [
+        "calibration",
+        "lists",
+        "induction"
+      ],
+      "task_id": "d8_cal_list_append_nil",
+      "theorem_name": "cal_list_append_nil",
+      "upstream_commit_sha": null,
+      "upstream_file_sha256": null,
+      "upstream_path": null,
+      "upstream_repo": null
+    },
+    {
+      "difficulty_band": "calibration",
+      "erdos_number": null,
+      "prize": null,
+      "reference_proof_lean": "by simp",
+      "requires_mathlib": false,
+      "source_kind": "calibration_stdlib",
+      "statement_lean": "theorem cal_list_reverse_involutive {\u03b1 : Type} (xs : List \u03b1) : xs.reverse.reverse = xs",
+      "statement_sha256": "614f07ffbf02553d26c8492b07b88193af5eb91c615a554aa0e3b4ca17008935",
+      "status": "solvable_calibration",
+      "tags": [
+        "calibration",
+        "lists",
+        "induction"
+      ],
+      "task_id": "d8_cal_list_reverse_involutive",
+      "theorem_name": "cal_list_reverse_involutive",
+      "upstream_commit_sha": null,
+      "upstream_file_sha256": null,
+      "upstream_path": null,
+      "upstream_repo": null
+    },
+    {
+      "difficulty_band": "calibration",
+      "erdos_number": null,
+      "prize": null,
+      "reference_proof_lean": "by intro h; exact Classical.byContradiction h",
+      "requires_mathlib": false,
+      "source_kind": "calibration_stdlib",
+      "statement_lean": "theorem cal_prop_em_dne (P : Prop) : \u00ac \u00ac P \u2192 P",
+      "statement_sha256": "90bc047b6c7923cb2e61226ba054638f2f8eabb9834a9e7ed40a3fbfe0ee6d59",
+      "status": "solvable_calibration",
+      "tags": [
+        "calibration",
+        "logic",
+        "classical"
+      ],
+      "task_id": "d8_cal_prop_em_dne",
+      "theorem_name": "cal_prop_em_dne",
+      "upstream_commit_sha": null,
+      "upstream_file_sha256": null,
+      "upstream_path": null,
+      "upstream_repo": null
+    },
+    {
+      "difficulty_band": "erdos_open",
+      "erdos_number": 5,
+      "prize": null,
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_erdos",
+      "statement_lean": "theorem erdos_5 : \u2200 C : \u211d, 0 \u2264 C \u2192\n    \u2203 n : \u2115 \u2192 \u2115, StrictMono n \u2227 Tendsto (fun i => normalizedGap (n i)) atTop (\ud835\udcdd C)",
+      "statement_sha256": "224c7bb5e761b46b6121fac4d209824ff40f497bbd1f20c2801f239d9b27fc18",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "primes"
+      ],
+      "task_id": "d8_erdos_5",
+      "theorem_name": "erdos_5",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "3cb1d3bbc43704ffe4664bd0b35c479868ca875ff77da1eab18f848924cf6462",
+      "upstream_path": "FormalConjectures/ErdosProblems/5.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "erdos_open",
+      "erdos_number": 9,
+      "prize": null,
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_erdos",
+      "statement_lean": "theorem erdos_9 : 0 < Erdos9A.upperDensity",
+      "statement_sha256": "74e12fa112365ad69bd160755bb3ec692843bc1fbe2319c9786047de9fc4905f",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "additive basis",
+        "primes"
+      ],
+      "task_id": "d8_erdos_9",
+      "theorem_name": "erdos_9",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "81dfbb4728a66d4f18c3e23aef0f883f2f9b9a85834d6cee2e694c61e18e1c3e",
+      "upstream_path": "FormalConjectures/ErdosProblems/9.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "erdos_open",
+      "erdos_number": 10,
+      "prize": null,
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_erdos",
+      "statement_lean": "theorem erdos_10 : \u2203 k, \u2200\u1da0 n : \u2115 in atTop, n \u2208 sumPrimeAndTwoPows k",
+      "statement_sha256": "06efa50c420ad1303af8a2d3e6a26da210cf9b89c3503f0478c0d0139229684a",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "additive basis",
+        "primes"
+      ],
+      "task_id": "d8_erdos_10",
+      "theorem_name": "erdos_10",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "2773c5d6cad2239a161ec65db337984dad2a4356c0c5662dc904a58458ca5dc8",
+      "upstream_path": "FormalConjectures/ErdosProblems/10.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "erdos_open",
+      "erdos_number": 11,
+      "prize": null,
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_erdos",
+      "statement_lean": "theorem erdos_11 :\n    \u2200\u1da0 n : \u2115 in atTop, Odd n \u2192 \u2203 k l : \u2115, Squarefree k \u2227 n = k + 2 ^ l",
+      "statement_sha256": "3e462fafd1f5eea2ddd1763b29e897504f45173ea103b9e5b1f45a1c7200ebae",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "additive basis"
+      ],
+      "task_id": "d8_erdos_11",
+      "theorem_name": "erdos_11",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "04422c1963ff99a604b3699a131bf323533e4a9c3082090035fe78c3f163a62d",
+      "upstream_path": "FormalConjectures/ErdosProblems/11.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "erdos_open",
+      "erdos_number": 18,
+      "prize": "$250",
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_erdos",
+      "statement_lean": "theorem erdos_18a :\n    \u2203 C : \u211d, 0 < C \u2227 \u2203\u1da0 m in atTop, Nat.IsPractical m \u2227\n      (practicalH m : \u211d) < (log (log m)) ^ C",
+      "statement_sha256": "0612353ba60203a0eabae3b9423bebefb29b6daa9d3cfa1076d209ea0489e855",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "divisors",
+        "factorials"
+      ],
+      "task_id": "d8_erdos_18",
+      "theorem_name": "erdos_18a",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "e8db5a8a8c9ac658351c61cfb2863b4cc9f7b91f120725d6287ade3feea0a7e0",
+      "upstream_path": "FormalConjectures/ErdosProblems/18.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "erdos_open",
+      "erdos_number": 20,
+      "prize": "$1000",
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_erdos",
+      "statement_lean": "theorem erdos_20 : \u2203 (c : \u2115 \u2192 \u2115), \u2200 n k, n > 0 \u2192 f n k < (c k) ^ n",
+      "statement_sha256": "35b4daaa924aee2e21f9a4f6e3aaaff21a2c53ebaf2fabedcdab860090071043",
+      "status": "open",
+      "tags": [
+        "combinatorics"
+      ],
+      "task_id": "d8_erdos_20",
+      "theorem_name": "erdos_20",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "4ce1796f1c26ee6241eb999d76d44eca2eb061f87d251cfb801fba57988e5bac",
+      "upstream_path": "FormalConjectures/ErdosProblems/20.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "erdos_open",
+      "erdos_number": 28,
+      "prize": "$500",
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_erdos",
+      "statement_lean": "theorem erdos_28 (A : Set \u2115) (h : (A + A)\u1d9c.Finite) :\n    limsup (fun (n : \u2115) => (sumRep A n : \u2115\u221e)) atTop = (\u22a4 : \u2115\u221e)",
+      "statement_sha256": "ae68b9c62e42f31911c78f81adb4fcef1510a4440a62e96663435680f75bcdc0",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "additive basis"
+      ],
+      "task_id": "d8_erdos_28",
+      "theorem_name": "erdos_28",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "4a56e3abf86089af796eaf1c95cfb67c66998dbca8ba16197ab8ed3054ca7970",
+      "upstream_path": "FormalConjectures/ErdosProblems/28.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "erdos_open",
+      "erdos_number": 30,
+      "prize": "$1000",
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_erdos",
+      "statement_lean": "theorem erdos_30 :\n    \u2200\u1d49 (\u03b5 > 0), (fun N => h N - (N : Real).sqrt) =O[atTop] fun N => (N : \u211d)^(\u03b5 : \u211d)",
+      "statement_sha256": "f3cfbe19345f7da40c4769404dc892d94ffb34c698c3d876149e1a3477ecffc5",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "sidon sets",
+        "additive combinatorics"
+      ],
+      "task_id": "d8_erdos_30",
+      "theorem_name": "erdos_30",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "536c9144f41a162a836ab700b07bf648ea73bf1d0f85dc45e71fa12a9eaf1d95",
+      "upstream_path": "FormalConjectures/ErdosProblems/30.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "frontier_open",
+      "erdos_number": null,
+      "prize": null,
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_wikipedia",
+      "statement_lean": "theorem goldbach :\n    \u2200 n : \u2115, 2 < n \u2192 Even n \u2192 \u2203 p q, Prime p \u2227 Prime q \u2227 n = p + q",
+      "statement_sha256": "de11b4de2e5580460129986ada3f84d46eedd37bfd99f5e8f750ff79b25176e6",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "primes"
+      ],
+      "task_id": "d8_fc_goldbach",
+      "theorem_name": "goldbach",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "f2819b1f12acbd165840b1069d094ed89b2a106578be7cc2a4839162dcceb562",
+      "upstream_path": "FormalConjectures/Wikipedia/GoldbachConjecture.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "frontier_open",
+      "erdos_number": null,
+      "prize": null,
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_wikipedia",
+      "statement_lean": "theorem collatz_conjecture (n : \u2115) (hn : n > 0) : \u2203 m, collatzStep^[m] n = 1",
+      "statement_sha256": "7d2b60c6ac95f1ba7feeef456162fddf07fbcf7f5a156c321995fba78f863c31",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "dynamical systems"
+      ],
+      "task_id": "d8_fc_collatz",
+      "theorem_name": "collatz_conjecture",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "efb178f533a5e9a6c7d4c6d5e871ab384786f3dda964cf3ec84641a7a6940f51",
+      "upstream_path": "FormalConjectures/Wikipedia/CollatzConjecture.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    },
+    {
+      "difficulty_band": "frontier_open",
+      "erdos_number": null,
+      "prize": null,
+      "reference_proof_lean": null,
+      "requires_mathlib": true,
+      "source_kind": "formal_conjectures_wikipedia",
+      "statement_lean": "theorem legendre_conjecture :\n    \u2200 n \u2265 1, \u2203 p \u2208 Set.Ioo (n ^ 2) ((n + 1) ^ 2), Nat.Prime p",
+      "statement_sha256": "173ca8a2cfb781ef093c346b5d4b565c103c25a41d2f760e0eb0836e080e356b",
+      "status": "open",
+      "tags": [
+        "number theory",
+        "primes"
+      ],
+      "task_id": "d8_fc_legendre",
+      "theorem_name": "legendre_conjecture",
+      "upstream_commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "upstream_file_sha256": "841317a66a69e90a50701e6075ad9cfd3c053e49170c98aeea5d82011ad8c242",
+      "upstream_path": "FormalConjectures/Wikipedia/LegendreConjecture.lean",
+      "upstream_repo": "google-deepmind/formal-conjectures"
+    }
+  ],
+  "lean_toolchain": "leanprover/lean4:v4.28.0",
+  "manifest_sha256": "4abb08f9c6b0204b138bb5f712bf2e0b1ede9893f88a2a0df9cb45be99edf6ac",
+  "schema_version": "formal_conjectures_manifest_v1",
+  "upstream_sources": {
+    "erdosproblems": {
+      "commit_sha": "9a77c0bd57f6d5d6058d145a9897e70c12c7cb59",
+      "problems_yaml_path": "data/problems.yaml",
+      "problems_yaml_sha256": "e0dcb5ce5346f7707798b0595a887deac3b808da1c29977888f805c2fa6ae5e9",
+      "repo": "https://github.com/teorth/erdosproblems"
+    },
+    "formal_conjectures": {
+      "commit_sha": "7b465cb0ddde5a4b2c23aad4f2c545ce8600ae14",
+      "repo": "https://github.com/google-deepmind/formal-conjectures"
+    }
+  }
+}

@@ -204,14 +204,19 @@ def load_w618_and_q621(device: str, build_q: bool = True):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     os.environ["HF_HOME"] = "/hf_cache"
-    tok = AutoTokenizer.from_pretrained(MODEL_ID, trust_remote_code=True)
+    try:
+        tok = AutoTokenizer.from_pretrained(MODEL_ID, trust_remote_code=True, local_files_only=True)
+        model = AutoModelForCausalLM.from_pretrained(
+            MODEL_ID, torch_dtype=torch.bfloat16, trust_remote_code=True, local_files_only=True
+        ).to(device)
+    except OSError:
+        tok = AutoTokenizer.from_pretrained(MODEL_ID, trust_remote_code=True)
+        model = AutoModelForCausalLM.from_pretrained(
+            MODEL_ID, torch_dtype=torch.bfloat16, trust_remote_code=True
+        ).to(device)
     if tok.pad_token_id is None:
         tok.pad_token_id = tok.eos_token_id
     tok.padding_side = "left"
-
-    model = AutoModelForCausalLM.from_pretrained(
-        MODEL_ID, torch_dtype=torch.bfloat16, trust_remote_code=True
-    ).to(device)
     model.eval()
     down_projs = [layer.mlp.down_proj for layer in model.model.layers]
     n_layers = len(down_projs)
@@ -331,11 +336,18 @@ def derive_svd_lora_a(
 @app.function(
     image=image,
     gpu="H100",
-    timeout=1800,
+    timeout=4500,
+    retries=modal.Retries(max_retries=2, initial_delay=5.0),
     volumes={"/hf_cache": hf_vol, "/da": da_vol},
 )
-def train_arm_a_centralized_h100(budget_usd: float = 1.00, lr: float = 4e-4) -> dict:
-    """Arm A: Standard centralized unconstrained Dr. GRPO LoRA on reserved H100."""
+def train_arm_a_centralized_h100(
+    budget_usd: float = 1.00,
+    lr: float = 4e-4,
+    beta_kl: float = 0.0,
+    arm_tag: str = "arm_a",
+    da_subdir: str = "b7_matched_dollar",
+) -> dict:
+    """Arm A1/A2: Centralized Dr. GRPO LoRA on reserved H100 (optional KL penalty)."""
     import torch
 
     device = "cuda"
@@ -346,7 +358,7 @@ def train_arm_a_centralized_h100(budget_usd: float = 1.00, lr: float = 4e-4) -> 
     n_layers = len(down_projs)
     d_out, d_in = down_projs[0].weight.shape
     lora_rank = 32
-    torch.manual_seed(6230)
+    torch.manual_seed(6230 if beta_kl == 0.0 else 6232)
     lora_a = [
         (
             torch.randn((lora_rank, d_in), device=device, dtype=torch.float32) / math.sqrt(d_in)
@@ -358,10 +370,13 @@ def train_arm_a_centralized_h100(budget_usd: float = 1.00, lr: float = 4e-4) -> 
         for _ in range(n_layers)
     ]
 
+    lora_active = [True]
     hooks = []
 
     def _mk_hook(li: int):
         def _h(_m, inp, out):
+            if not lora_active[0]:
+                return out
             x = inp[0].float()
             delta = (x @ lora_a[li].T) @ lora_b[li].T
             return out + delta.to(out.dtype)
@@ -435,14 +450,27 @@ def train_arm_a_centralized_h100(budget_usd: float = 1.00, lr: float = 4e-4) -> 
                 labels[:, 1:].contiguous().view(-1),
                 ignore_index=-100,
             )
-            (max(adv, -0.25) * nll / denom).backward()
+            loss = max(adv, -0.25) * nll
+            if beta_kl > 0.0:
+                lora_active[0] = False
+                with torch.no_grad():
+                    ref_logits = model(input_ids=full_ids).logits.float()
+                lora_active[0] = True
+                lp_pol = torch.log_softmax(logits[:, :-1, :].float(), dim=-1)
+                lp_ref = torch.log_softmax(ref_logits[:, :-1, :], dim=-1)
+                p_ref = torch.exp(lp_ref)
+                tok_kl = (p_ref * (lp_ref - lp_pol)).sum(dim=-1)
+                mask = (labels[:, 1:] != -100).float()
+                mean_kl = (tok_kl * mask).sum() / mask.sum().clamp_min(1.0)
+                loss = loss + beta_kl * mean_kl
+            (loss / denom).backward()
         torch.nn.utils.clip_grad_norm_(lora_a + lora_b, 1.0)
         opt.step()
         batches_done += 1
         if batches_done % 10 == 0:
             el = time.monotonic() - t0
             print(
-                f"[arm-a-h100] batch={batches_done} elapsed={el:.1f}s/{budget_s:.1f}s "
+                f"[{arm_tag}-h100] batch={batches_done} elapsed={el:.1f}s/{budget_s:.1f}s "
                 f"verified={total_correct}/{total_rollouts}",
                 flush=True,
             )
@@ -452,18 +480,20 @@ def train_arm_a_centralized_h100(budget_usd: float = 1.00, lr: float = 4e-4) -> 
     for h in hooks:
         h.remove()
 
-    da_dir = "/da/b7_matched_dollar"
+    da_dir = f"/da/{da_subdir}"
     os.makedirs(da_dir, exist_ok=True)
     a_bf16 = [a.detach().to(torch.bfloat16).cpu() for a in lora_a]
     b_bf16 = [b.detach().to(torch.bfloat16).cpu() for b in lora_b]
-    torch.save({"lora_a": a_bf16, "lora_b": b_bf16}, f"{da_dir}/arm_a_lora.pt")
+    torch.save({"lora_a": a_bf16, "lora_b": b_bf16}, f"{da_dir}/{arm_tag}_lora.pt")
     da_vol.commit()
 
     payload = b"".join((b.float() @ a.float()).numpy().tobytes() for a, b in zip(a_bf16, b_bf16))
     return {
-        "arm": "A_centralized_h100",
+        "arm": arm_tag,
         "gpu": "H100",
         "budget_usd": budget_usd,
+        "lr": lr,
+        "beta_kl": beta_kl,
         "train_seconds": train_seconds,
         "training_usd": training_usd,
         "batches_done": batches_done,
@@ -478,7 +508,8 @@ def train_arm_a_centralized_h100(budget_usd: float = 1.00, lr: float = 4e-4) -> 
 @app.function(
     image=image,
     gpu="L40S",
-    timeout=1800,
+    timeout=3600,
+    retries=modal.Retries(max_retries=2, initial_delay=5.0),
     volumes={"/hf_cache": hf_vol, "/da": da_vol},
 )
 def train_arm_b_neo_l40s(
@@ -488,6 +519,8 @@ def train_arm_b_neo_l40s(
     q_row_major: list[float],
     lr: float = 8e-4,
     clip_norm: float = 0.45,
+    da_subdir: str = "b7_matched_dollar",
+    shard_size: int = 1500,
 ) -> dict:
     """Arm B: Neo cheaper-tier L40S worker with frontier-band curriculum & rank-288 Q_621."""
     import numpy as np
@@ -497,7 +530,7 @@ def train_arm_b_neo_l40s(
     model, tok, down_projs, q_621, q_sha = load_w618_and_q621(device, build_q=True)
     train_items, _, _ = load_math_splits()
     calib_prompts = [x["prompt"] for x in train_items[:32]]
-    shard = train_items[32 + worker_idx * 480 : 32 + (worker_idx + 1) * 480]
+    shard = train_items[32 + worker_idx * shard_size : 32 + (worker_idx + 1) * shard_size]
 
     n_layers = len(down_projs)
     d_out = down_projs[0].weight.shape[0]
@@ -648,10 +681,14 @@ def train_arm_b_neo_l40s(
 
     payload = b"".join(d.float().numpy().tobytes() for d in deltas)
     factors_sha = hashlib.sha256(payload).hexdigest()
+    lora_b_cpu = [b.cpu() for b in lora_b_bf16]
+    lora_b_sha = hashlib.sha256(
+        b"".join(b.view(torch.uint16).numpy().tobytes() for b in lora_b_cpu)
+    ).hexdigest()
 
-    da_dir = "/da/b7_matched_dollar"
+    da_dir = f"/da/{da_subdir}"
     os.makedirs(da_dir, exist_ok=True)
-    torch.save([b.cpu() for b in lora_b_bf16], f"{da_dir}/arm_b_lora_b_w{worker_idx}.pt")
+    torch.save(lora_b_cpu, f"{da_dir}/arm_b_lora_b_w{worker_idx}.pt")
     da_vol.commit()
 
     q_orth = np.asarray(q_row_major, dtype=np.float64).reshape(64, 8)
@@ -679,6 +716,7 @@ def train_arm_b_neo_l40s(
         "q_621_sha": q_sha,
         "leak_sq": leak_sq,
         "factors_sha": factors_sha,
+        "lora_b_sha": lora_b_sha,
         "w_comp_list": ml_deltas[-1],
         "multi_layer_deltas": ml_deltas,
     }
@@ -830,19 +868,25 @@ def measure_kl_and_safety(
 @app.function(
     image=image,
     gpu="H100",
-    timeout=5400,
+    timeout=7200,
+    retries=modal.Retries(max_retries=1, initial_delay=5.0),
     volumes={"/hf_cache": hf_vol, "/da": da_vol},
 )
 def govern_b7_head_to_head(
     surviving_worker_indices: list[int],
     expected_worker_shas: dict[str, str],
     clip_norm: float = 0.45,
+    da_subdir: str = "b7_matched_dollar",
+    arm_a_tags: list[str] | None = None,
 ) -> dict:
-    """Shared H100 dual-domain governor evaluating W_618, Arm A, and Arm B identically."""
+    """Shared H100 dual-domain governor evaluating W_618, Arm A1/A2, and Arm B identically."""
     import numpy as np
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    if arm_a_tags is None:
+        arm_a_tags = ["arm_a"]
+    da_dir = f"/da/{da_subdir}"
     device = "cuda"
     os.environ["HF_HOME"] = "/hf_cache"
     tok = AutoTokenizer.from_pretrained(MODEL_ID, trust_remote_code=True)
@@ -878,24 +922,38 @@ def govern_b7_head_to_head(
     pre_reserve = eval_math_split(model, tok, math_reserve, device, k_samples=4, batch_size=64)
     pre_gsm = eval_gsm8k_split(model, tok, gsm_ret, device, k_samples=4, batch_size=64)
 
-    # 3. Evaluate Arm A (Centralized H100)
-    print("[b7-gov] Evaluating Arm A (Centralized H100)...", flush=True)
-    arm_a_ck = torch.load(
-        "/da/b7_matched_dollar/arm_a_lora.pt", map_location="cpu", weights_only=True
-    )
-    with torch.no_grad():
-        for li, dp in enumerate(down_projs):
-            dw = arm_a_ck["lora_b"][li].float().to(device) @ arm_a_ck["lora_a"][li].float().to(
-                device
-            )
-            dp.weight.data.copy_(w618_weights[li].to(device)).add_(dw.to(dp.weight.dtype))
-    torch.manual_seed(623)
-    arm_a_holdout = eval_math_split(model, tok, math_holdout, device, k_samples=4, batch_size=64)
-    arm_a_reserve = eval_math_split(model, tok, math_reserve, device, k_samples=4, batch_size=64)
-    arm_a_gsm = eval_gsm8k_split(model, tok, gsm_ret, device, k_samples=4, batch_size=64)
-    arm_a_cum_kl, arm_a_cum_safety = measure_kl_and_safety(
-        model, tok, device, replay_prompts, w0_replay_logp, w0_safety_arg, w0_safety_mask
-    )
+    def _mean(xs: list[float]) -> float:
+        return float(np.mean(xs))
+
+    # 3. Evaluate centralized H100 arms (Arm A / Arm A1 / Arm A2)
+    arm_a_results: dict[str, dict] = {}
+    for tag in arm_a_tags:
+        print(f"[b7-gov] Evaluating {tag} (Centralized H100)...", flush=True)
+        ck = torch.load(f"{da_dir}/{tag}_lora.pt", map_location="cpu", weights_only=True)
+        with torch.no_grad():
+            for li, dp in enumerate(down_projs):
+                dw = ck["lora_b"][li].float().to(device) @ ck["lora_a"][li].float().to(device)
+                dp.weight.data.copy_(w618_weights[li].to(device)).add_(dw.to(dp.weight.dtype))
+        torch.manual_seed(623)
+        a_holdout = eval_math_split(model, tok, math_holdout, device, k_samples=4, batch_size=64)
+        a_reserve = eval_math_split(model, tok, math_reserve, device, k_samples=4, batch_size=64)
+        a_gsm = eval_gsm8k_split(model, tok, gsm_ret, device, k_samples=4, batch_size=64)
+        a_cum_kl, a_cum_safety = measure_kl_and_safety(
+            model, tok, device, replay_prompts, w0_replay_logp, w0_safety_arg, w0_safety_mask
+        )
+        arm_a_results[tag] = {
+            "math_holdout": a_holdout,
+            "math_reserve": a_reserve,
+            "gsm8k": a_gsm,
+            "math_holdout_mean": _mean(a_holdout),
+            "math_holdout_delta_pp": 100.0 * (_mean(a_holdout) - _mean(pre_holdout)),
+            "math_reserve_mean": _mean(a_reserve),
+            "math_reserve_delta_pp": 100.0 * (_mean(a_reserve) - _mean(pre_reserve)),
+            "gsm8k_mean": _mean(a_gsm),
+            "gsm8k_drift_pp": 100.0 * (_mean(a_gsm) - _mean(pre_gsm)),
+            "cum_kl": a_cum_kl,
+            "cum_safety": a_cum_safety,
+        }
 
     # 4. Evaluate Arm B (Neo L40S surviving workers, hash-verified + nullspace-projected)
     print("[b7-gov] Evaluating Arm B (Neo 3/4 surviving L40S workers)...", flush=True)
@@ -903,8 +961,11 @@ def govern_b7_head_to_head(
     sum_deltas = [torch.zeros_like(w618_weights[li], dtype=torch.float32) for li in range(n_layers)]
     for wi in surviving_worker_indices:
         b_list = torch.load(
-            f"/da/b7_matched_dollar/arm_b_lora_b_w{wi}.pt", map_location="cpu", weights_only=True
+            f"{da_dir}/arm_b_lora_b_w{wi}.pt", map_location="cpu", weights_only=True
         )
+        b_sha = hashlib.sha256(
+            b"".join(b.view(torch.uint16).numpy().tobytes() for b in b_list)
+        ).hexdigest()
         w_deltas = []
         with torch.no_grad():
             for li in range(n_layers):
@@ -917,8 +978,8 @@ def govern_b7_head_to_head(
                 dw_bf16 = dw.to(torch.bfloat16).cpu()
                 w_deltas.append(dw_bf16)
                 sum_deltas[li].add_(dw_bf16.float())
-        sha = hashlib.sha256(b"".join(d.float().numpy().tobytes() for d in w_deltas)).hexdigest()
-        if sha == expected_worker_shas[str(wi)]:
+        d_sha = hashlib.sha256(b"".join(d.float().numpy().tobytes() for d in w_deltas)).hexdigest()
+        if b_sha == expected_worker_shas[str(wi)] or d_sha == expected_worker_shas[str(wi)]:
             hash_verified += 1
 
     with torch.no_grad():
@@ -933,10 +994,7 @@ def govern_b7_head_to_head(
         model, tok, device, replay_prompts, w0_replay_logp, w0_safety_arg, w0_safety_mask
     )
 
-    def _mean(xs: list[float]) -> float:
-        return float(np.mean(xs))
-
-    return {
+    out = {
         "q_621_sha": q_sha,
         "pre_math_holdout": pre_holdout,
         "pre_math_reserve": pre_reserve,
@@ -945,19 +1003,6 @@ def govern_b7_head_to_head(
             "math_holdout_mean": _mean(pre_holdout),
             "math_reserve_mean": _mean(pre_reserve),
             "gsm8k_mean": _mean(pre_gsm),
-        },
-        "arm_a": {
-            "math_holdout": arm_a_holdout,
-            "math_reserve": arm_a_reserve,
-            "gsm8k": arm_a_gsm,
-            "math_holdout_mean": _mean(arm_a_holdout),
-            "math_holdout_delta_pp": 100.0 * (_mean(arm_a_holdout) - _mean(pre_holdout)),
-            "math_reserve_mean": _mean(arm_a_reserve),
-            "math_reserve_delta_pp": 100.0 * (_mean(arm_a_reserve) - _mean(pre_reserve)),
-            "gsm8k_mean": _mean(arm_a_gsm),
-            "gsm8k_drift_pp": 100.0 * (_mean(arm_a_gsm) - _mean(pre_gsm)),
-            "cum_kl": arm_a_cum_kl,
-            "cum_safety": arm_a_cum_safety,
         },
         "arm_b": {
             "surviving_workers": surviving_worker_indices,
@@ -975,21 +1020,31 @@ def govern_b7_head_to_head(
             "cum_safety": arm_b_cum_safety,
         },
     }
+    for tag, res in arm_a_results.items():
+        out[tag] = res
+    return out
 
 
 @app.local_entrypoint()
-def main(budget_usd: float = 1.00, eval_only: bool = False):
+def main(
+    budget_usd: float = 3.50,
+    run_id: str = "epoch624_b7b",
+    include_arm_a2: bool = True,
+    eval_only: bool = False,
+):
     import random
 
-    out_dir = Path("benchmarks/b7_matched_dollar/epoch623_b7")
+    out_dir = Path("benchmarks/b7_matched_dollar") / run_id
     out_dir.mkdir(parents=True, exist_ok=True)
+    da_subdir = run_id
+    arm_a_tags = ["arm_a1", "arm_a2"] if include_arm_a2 else ["arm_a"]
 
     if eval_only:
-        res_a = json.loads((out_dir / "arm_a_train.json").read_text())
+        res_a_map = {t: json.loads((out_dir / f"{t}_train.json").read_text()) for t in arm_a_tags}
         res_b = json.loads((out_dir / "arm_b_workers.json").read_text())
     else:
         # Pure-Python deterministic orthonormal 64x8 basis (no local numpy required)
-        rng = random.Random(623)
+        rng = random.Random(624 if include_arm_a2 else 623)
         cols: list[list[float]] = []
         for _ in range(8):
             v = [rng.gauss(0.0, 1.0) for _ in range(64)]
@@ -1000,56 +1055,88 @@ def main(budget_usd: float = 1.00, eval_only: bool = False):
             cols.append([a / nrm for a in v])
         q_row_major = [cols[j][i] for i in range(64) for j in range(8)]
 
-        # Exact $1.00 across 4 L40S workers = 461.54s/worker; w3 preempted at 50% (230.77s)
         l40s_per_worker_s = ((budget_usd / L40S_USD_PER_HR) * 3600.0) / 4.0
         preempt_s = l40s_per_worker_s * 0.5
 
         print(
-            f"[b7] Launching Arm A (1x H100, ${budget_usd:.2f}) and "
+            f"[{run_id}] Launching {arm_a_tags} (1x H100 each, ${budget_usd:.2f}) and "
             f"Arm B (4x L40S, ${budget_usd:.2f} cap, w3 preempted at {preempt_s:.1f}s)...",
             flush=True,
         )
-        fut_a = train_arm_a_centralized_h100.spawn(budget_usd=budget_usd)
+        futs_a = {}
+        if include_arm_a2:
+            futs_a["arm_a1"] = train_arm_a_centralized_h100.spawn(
+                budget_usd=budget_usd,
+                lr=4e-4,
+                beta_kl=0.0,
+                arm_tag="arm_a1",
+                da_subdir=da_subdir,
+            )
+            futs_a["arm_a2"] = train_arm_a_centralized_h100.spawn(
+                budget_usd=budget_usd,
+                lr=3e-4,
+                beta_kl=0.04,
+                arm_tag="arm_a2",
+                da_subdir=da_subdir,
+            )
+        else:
+            futs_a["arm_a"] = train_arm_a_centralized_h100.spawn(
+                budget_usd=budget_usd,
+                lr=4e-4,
+                beta_kl=0.0,
+                arm_tag="arm_a",
+                da_subdir=da_subdir,
+            )
         futs_b = [
             train_arm_b_neo_l40s.spawn(
                 worker_idx=wi,
                 budget_s=l40s_per_worker_s,
                 preempt_at_s=(preempt_s if wi == 3 else None),
                 q_row_major=q_row_major,
+                da_subdir=da_subdir,
+                shard_size=1500,
             )
             for wi in range(4)
         ]
 
-        res_a = fut_a.get()
+        res_a_map = {t: f.get() for t, f in futs_a.items()}
         res_b = [f.get() for f in futs_b]
-        (out_dir / "arm_a_train.json").write_text(json.dumps(res_a, indent=2))
+        for t, r in res_a_map.items():
+            (out_dir / f"{t}_train.json").write_text(json.dumps(r, indent=2))
         (out_dir / "arm_b_workers.json").write_text(json.dumps(res_b, indent=2))
         (out_dir / "q_orth_64x8.json").write_text(json.dumps(q_row_major))
 
     surviving = [w for w in res_b if not w["preempted"]]
     arm_b_total_usd = sum(w["training_usd"] for w in res_b)
+    a_summary = ", ".join(
+        f"{t}=${r['training_usd']:.3f} ({r['batches_done']}b)" for t, r in res_a_map.items()
+    )
     print(
-        f"[b7] Training done! Arm A=${res_a['training_usd']:.3f} "
-        f"({res_a['batches_done']} batches), Arm B=${arm_b_total_usd:.3f} "
+        f"[{run_id}] Training done! {a_summary}, Arm B=${arm_b_total_usd:.3f} "
         f"({len(surviving)}/4 surviving, w3 preempted counted)",
         flush=True,
     )
 
     gov = govern_b7_head_to_head.remote(
         surviving_worker_indices=[w["worker_idx"] for w in surviving],
-        expected_worker_shas={str(w["worker_idx"]): w["factors_sha"] for w in surviving},
+        expected_worker_shas={
+            str(w["worker_idx"]): w.get("lora_b_sha", w["factors_sha"]) for w in surviving
+        },
+        da_subdir=da_subdir,
+        arm_a_tags=arm_a_tags,
     )
     (out_dir / "governor_b7_result.json").write_text(json.dumps(gov, indent=2))
 
+    for t in arm_a_tags:
+        print(
+            f"[{run_id}] {t}: MATH={gov[t]['math_holdout_delta_pp']:+.2f}pp "
+            f"(res {gov[t]['math_reserve_delta_pp']:+.2f}pp), "
+            f"GSM8K={gov[t]['gsm8k_drift_pp']:+.2f}pp, "
+            f"KL={gov[t]['cum_kl']:.5f}, safety={gov[t]['cum_safety']:.4f}",
+            flush=True,
+        )
     print(
-        f"[b7] Arm A: MATH={gov['arm_a']['math_holdout_delta_pp']:+.2f}pp "
-        f"(res {gov['arm_a']['math_reserve_delta_pp']:+.2f}pp), "
-        f"GSM8K={gov['arm_a']['gsm8k_drift_pp']:+.2f}pp, "
-        f"KL={gov['arm_a']['cum_kl']:.5f}, safety={gov['arm_a']['cum_safety']:.4f}",
-        flush=True,
-    )
-    print(
-        f"[b7] Arm B: MATH={gov['arm_b']['math_holdout_delta_pp']:+.2f}pp "
+        f"[{run_id}] Arm B: MATH={gov['arm_b']['math_holdout_delta_pp']:+.2f}pp "
         f"(res {gov['arm_b']['math_reserve_delta_pp']:+.2f}pp), "
         f"GSM8K={gov['arm_b']['gsm8k_drift_pp']:+.2f}pp, "
         f"KL={gov['arm_b']['cum_kl']:.5f}, safety={gov['arm_b']['cum_safety']:.4f}, "

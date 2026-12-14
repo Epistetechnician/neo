@@ -98,7 +98,9 @@
       "negative_results_preserved": [
         "b7-epoch-623 row: the $1.00-cap falsification that motivated this budget escalation is preserved as a first-class negative result",
         "Arm A2 demonstrates KL regularization alone insufficient for certification at matched dollars"
-      ]
+      ],
+      "consolidated_receipt": "benchmarks/b7_matched_dollar/b7b_epoch624_matched_dollar_receipt.json sha256=05dc14d6e0d4367620e5c848bdabf40ee117100659dcf74a1a357707815f39fb",
+      "offline_verification": "Verified offline 2026-12-14 via target/debug/neo_verify: arm_b VERIFIED epoch=624 admitted=3 decision=Promote leak=8.042e-34; arm_a1/a2 VERIFIED decision=Reject; replication/verify_replication.sh re-executes these checks"
     },
     {
       "id": "replication-canonical-epoch",

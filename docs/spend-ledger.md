@@ -67,4 +67,13 @@ B8 Stage 4A subtotal (est.): ~$10.68 across 8 runs (initial A1–A4 pilot ~$8.50
 | 2026-12-15 | `ap-DgHVzpYfGQuVtIhUhbu8wF` | **dev (12 families)** | **10.1 min** | **~$0.67** | **`b8_stage4b_dev.json` (`artifact_sha256=f650edd9...`) — Stage 4B 1-step dev.** `arm5_unified`: 12/12 clean accepted, 12/12 poisoned quarantined pre-backward, `max_orth_leak=0.00e+00`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. |
 | 2026-12-15 | `ap-vnkaZ0yfV0ZhdVppz5VCHz` | **dev_multistep (12 families, 8 steps, lr=5e-4)** | **13.8 min** | **~$0.92** | **`b8_stage4b_dev_multistep.json` (`artifact_sha256=e0ee9ffa...`) — Stage 4B multi-step dev complete.** Both `A_perp` and `B` updated: `arm5_unified` 12/12 accepted, 12/12 quarantined, `max_orth_leak=1.98e-21`, 12/12 receipts, 12/12 E5a, 0/12 context-free recall, 12/12 E6. Honest yield crossover recorded. |
 
-B8 Stage 4B subtotal (est.): ~$2.16 (reserve split remains sealed and untouched).
+B8 Stage 4B subtotal (est.): ~$2.16 (dev split).
+
+## B8 Stage 4C single-shot reserve confirmation breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-XC7lhqHYL0OqTJH0nEzbj1` | **confirm 4A (12 reserve families, 4 arms)** | **31.9 min** | **~$2.13** | **`b8_stage4c_reserve_4a.json` (`rows_sha256=b39cce13...`, `artifact_sha256=c05bd1b4...`) — single-shot reserve confirmation.** `arm3_tcb` **36/36 (100%)** E4+E5, **95/96** overall, 0 unauth, 0 false-abst vs `arm1_rag` 19/36 (6 unauth), `arm6_blind` 19/36 (6 unauth), `arm2_rag_cot` 12/36 (6 unauth). |
+| 2026-12-15 | `ap-9C2sFCO0nwFSpBDmVMKnwm` | **confirm 4B (12 reserve families, 8 steps)** | **13.4 min** | **~$0.89** | **`b8_stage4c_reserve_4b.json` (`artifact_sha256=d156a4a5...`) — single-shot reserve consolidation.** `arm5_unified`: 11 clean accepted, 13 quarantined (12/12 poisoned blocked pre-backward), `max_orth_leak=1.51e-21`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. |
+
+B8 Stage 4C reserve subtotal (est.): ~$3.02. B8 total across Stages 4A+4B+4C (est.): ~$15.86.

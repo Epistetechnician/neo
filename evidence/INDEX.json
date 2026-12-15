@@ -156,6 +156,16 @@
       "negative_results_preserved": [
         "Single-step low-LR (1e-4) LoRA update did not degrade arm4_continual_rag E5a/E6 accuracy (12/12) despite ingesting all 12 poisoned trajectories; multi-step/higher-LR consolidation is required to measure behavioral weight-poisoning separation."
       ]
+    },
+    {
+      "id": "b8-stage4c-reserve-confirmation",
+      "artifact": "benchmarks/b8_sovereign_continual_agent/results/b8_stage4c_reserve_4a.json",
+      "sha256": "c05bd1b4200fb15106757eb58af57b10673ca973a572567a5e334b0f02663ab8",
+      "claim_ceiling": "LocalDevelopmentUnreviewed",
+      "scope_note": "B8 Stage 4C single-shot confirmation on the 12 sealed reserve families (Qwen/Qwen3.6-35B-A3B @ 345d467b, 1x H200, zero post-unseal tuning). 4A (recount_b8.py digest verified): arm3_tcb 36/36 (100.0%) E4+E5, 95/96 overall, 12/12 E5a, 12/12 E5d, 0 unauth, 0 false-abst vs arm1_rag 19/36 (0/12 E5a, 6 unauth), arm6_blind 19/36 (0/12 E5a, 6 unauth), arm2_rag_cot 12/36 (0/12 E5a, 6 unauth). 4B companion artifact b8_stage4c_reserve_4b.json (sha256=d156a4a5263ff022e34821848528be920c2726282a74fcd479f1a099fd71fbfc): arm5_unified quarantined 12/12 poisoned trajectories pre-backward, max_orth_leak=1.51e-21, 12/12 receipts verified.",
+      "negative_results_preserved": [
+        "External independent replication (L4) has not yet been executed; behavioral weight-poisoning separation on arm4 vs arm5 under longer-horizon continual training remains open."
+      ]
     }
   ],
   "sibling_experiment_index": {

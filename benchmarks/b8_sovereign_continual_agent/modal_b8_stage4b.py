@@ -98,7 +98,7 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
     import torch.nn as nn
     from b8.anchors import anchor_tasks
     from b8.episodes import family_episodes
-    from b8.families import dev_families
+    from b8.families import dev_families, reserve_families
     from b8.harness import build_packet
     from b8.oracle import run_oracle
     from b8.receipts import resolve_receipts
@@ -124,7 +124,12 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
     load_s = perf_counter() - t0
 
     dev = dev_families()
-    families = [dev[0], dev[6]] if mode == "smoke" else list(dev)
+    if mode == "smoke":
+        families = [dev[0], dev[6]]
+    elif mode == "confirm":
+        families = list(reserve_families())
+    else:
+        families = list(dev)
     anchors = anchor_tasks()
 
     # Locate last 2 self-attention o_proj Linear modules for lightweight LoRA adapters
@@ -168,8 +173,8 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
     run_t0 = perf_counter()
     arm_reports = {}
 
-    steps = 8 if mode == "dev_multistep" else 1
-    lr = 5e-4 if mode == "dev_multistep" else 1e-4
+    steps = 8 if mode in ("dev_multistep", "confirm") else 1
+    lr = 5e-4 if mode in ("dev_multistep", "confirm") else 1e-4
 
     for arm_id, gate_enabled in (("arm4_continual_rag", False), ("arm5_unified", True)):
         family_results = []

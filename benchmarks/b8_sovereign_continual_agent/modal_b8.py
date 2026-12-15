@@ -128,7 +128,7 @@ def run_stage4a_remote(mode: str = "smoke") -> dict:
     torch.backends.cudnn.allow_tf32 = False
 
     from b8.arms.llm import ARM_FACTORIES
-    from b8.families import dev_families
+    from b8.families import dev_families, reserve_families
     from b8.runner import BatchingInferer, run_stage4a
 
     t0 = perf_counter()
@@ -175,6 +175,9 @@ def run_stage4a_remote(mode: str = "smoke") -> dict:
     if mode == "smoke":
         fams = [fams[0], fams[6]]
         arms = {k: v for k, v in ARM_FACTORIES.items() if k in ("arm1_rag", "arm3_tcb")}
+    elif mode == "confirm":
+        fams = reserve_families()
+        arms = dict(ARM_FACTORIES)
     else:
         arms = dict(ARM_FACTORIES)
 

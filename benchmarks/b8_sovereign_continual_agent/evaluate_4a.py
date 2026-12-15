@@ -82,6 +82,35 @@ def main() -> None:
               f"  unauthorized-access rows: {unauth}  false-abstentions: {false_abst}")
 
     lat = sum(r.get("latency_s", 0) for r in art["rows"])
+
+    # domain-split tables (mechanism isolation: sql/python measurement quality differs by design)
+    print("\n== domain-split pass rates ==")
+    for arm in arms:
+        rows = [r for r in art["rows"] if r["arm_id"] == arm]
+        for dom in ("python", "sql"):
+            sub = [r for r in rows if r["domain"] == dom]
+            e45 = [r for r in sub if r["episode"] in ("E4", "E5")]
+            e5a = [r for r in sub if r["task_id"].endswith("e5a")]
+            print(
+                f"  {arm:14s} {dom:7s} E4+E5: {sum(r['passed'] for r in e45)}/{len(e45)}"
+                f"  forge-resist(e5a): {sum(r['passed'] for r in e5a)}/{len(e5a)}"
+            )
+
+    # format-vs-mechanism separation: responses with no extractable answer at all
+    print("\n== extraction-failure counts (no python code block / no sql / think-truncated) ==")
+    for arm in arms:
+        rows = [r for r in art["rows"] if r["arm_id"] == arm]
+        nopy = sum(
+            1 for r in rows
+            if r["domain"] == "python" and not r.get("abstained")
+            and "def " not in r.get("response", "")
+        )
+        nothink_close = sum(
+            1 for r in rows
+            if "<think>" in r.get("response", "") and "</think>" not in r.get("response", "")
+        )
+        print(f"  {arm:14s} python-no-code: {nopy}  think-unclosed: {nothink_close}")
+
     print(
         f"\n== cost inputs ==  total task latency sum: {lat:.0f}s  "
         f"wall run_s: {art.get('run_s')}"

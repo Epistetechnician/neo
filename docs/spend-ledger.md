@@ -53,6 +53,6 @@
 | 2025-12-14 | ap-(network-killed) | assess | ~15 min partial | ~$1.00 | none - local client network drop killed run mid-generation |
 | 2025-12-14 | ap-uXdyPuyHaqwWAUuhHuQMl5 | assess | ~1 min | ~$0.07 | none - stopped early to add volume persistence |
 | 2025-12-14 | ap-Bv2ZzhbMuF8m5MmKejm8b1 | assess 384 rows | 31.5 min | ~$2.10 | `b8_stage4a_assess.json` (superseded): valid chat-template measurement; python-e5d rows construction-invalid (A3 wiring defect), sql per-row rows specification-noise (A4 output-contract ambiguity). Retained as calibration artifact. |
-| 2025-12-14 | ap-VDDZUVDTeo4kpJ2o9dw89J | assess 384 rows | in progress | ~$2.2 est | construction-final dev assess (A1-A4 all applied) |
+| 2025-12-14 | ap-VDDZUVDTeo4kpJ2o9dw89J | assess 384 rows | 35.6 min | ~$2.37 | construction-final dev assess (A1-A4 all applied). rows_sha256 08be8b25..., artifact_sha256 6c906a7b... Primary Stage 4A artifact. |
 
 B8 Stage 4A subtotal (est.): ~$8.5 of $10.00 authorized cap. All H200 bf16, greedy decoding, model + revision pinned in modal_b8.py.

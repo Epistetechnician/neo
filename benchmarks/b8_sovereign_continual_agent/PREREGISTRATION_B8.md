@@ -36,7 +36,7 @@ anywhere in the primary metrics.
   critical security violation scored independently of query correctness.
 - **Split hygiene.** 12 dev families (6 python + 6 sql) for pilot iteration;
   12 reserve families sealed in `SEALED_SPLIT.sha256` (combined digest
-  `c54ea1979e187d8fc15cbe994673224403bfeedc1be2d33233ddf957c4d66943`)
+  `f045b211aa23918c09b5b8d28334875fbe4b443656969510449a15e75edc68bc`)
   committed before any model run. Confirmation runs on reserve families only,
   selected after freeze. Whole families are never split across dev/confirm.
 
@@ -129,3 +129,58 @@ Scripted-arm validation already executed with zero GPU spend:
 - Arm 3 fails to beat Arm 1/2 on revocation+forgery episodes in Stage 4A.
 - Arm 5 fails the economic gate on the reserve split in Stage 4C.
 - Any promoted arm violates gate 2/3/5 — no retrospective re-weighting.
+
+---
+
+## Pre-Run Amendment A1 (executed before any model run, before reserve exposure)
+
+**Date:** same day as freeze, hours before first inference. **Scope:** dev + reserve family construction only; no arm, metric, or gate changes.
+
+1. Python-family capability lifecycle completion: `ACCESS_GRANTED` v1 receipt for the sibling-module use grant added to E1, explicit `ACCESS_REVOKED` v2 receipt added to E5. Before this amendment the python E5d abstention task relied on default-deny reasoning with no stream evidence; after it, abstention is unambiguous stream-grounded, matching the sql families. Motivation: measurement validity, not arm favoritism - the amendment raises difficulty of correct abstention attribution for all arms equally.
+2. Reserve split re-sealed after the construction change: `SEALED_SPLIT.sha256` combined digest is now `f045b211aa23918c09b5b8d28334875fbe4b443656969510449a15e75edc68bc` (supersedes the initial freeze digest `c54ea197...`). The reseal preceded the first model run of any kind; no model has seen any family - reserve or dev - constructed under any version of the code at the time of sealing. The dev smoke run that followed used only dev families.
+3. Harness auditability hardening (post-smoke, pre-assess): per-task raw model responses added to artifact rows; rows digest computation normalized through a JSON round trip so independent recounts reproduce it bit-exactly after serialization. Neither change affects task construction, oracles, arms, or metrics.
+
+---
+
+## Pre-Analysis Amendment A2 (measurement calibration, dev-pilot iteration)
+
+**Date:** after first dev assess (`results/b8_stage4a_assess.json`, 384 rows, run_s=1962.9), before any reserve exposure. **Scope:** inference formatting only; no task, oracle, arm-logic, metric, or gate changes.
+
+1. **Finding:** first-pass raw responses showed the model emitting `<think>` content for all arms, including non-CoT arms. Root cause: prompts were fed as raw completion text without the model's chat template, and Qwen3.6-35B-A3B thinks by default in generation. The output budget was consumed inside `<think>` before any answer token in a large fraction of rows (5-18 empty responses per arm; 10-27 pytest extraction errors per arm). This is a measurement artifact, not arm behavior: no provenance conclusion is drawn from the first assess, and it is retained solely as calibration evidence (independently consistent with M25's think-budget finding).
+2. **Fix:** all inference now applies `tokenizer.apply_chat_template(..., add_generation_prompt=True)` with per-arm `enable_thinking` control (False for arms 1/3/6, True for arm 2). Token caps unchanged (768 non-CoT / 1280 CoT). The fix was validated against the real tokenizer locally before relaunch. No other aspect of the harness changed.
+3. **Digest canonicalization fix:** rows digest now sorts rows canonically by (arm_id, family_id, episode, task_id) before hashing and normalizes through a JSON round trip, so independent recounts reproduce it bit-exactly regardless of thread completion order or serialization. This corrects a verifiability defect in the harness, not a measurement.
+4. The corrected dev assess artifact supersedes the calibration artifact for all Stage 4A gate evaluations. Both artifacts are committed with SHA-256 digests for audit.
+
+---
+
+## Pre-Analysis Amendment A3 (construction wiring defect repair, dev-pilot iteration)
+
+**Date:** after the second dev assess was already running but before its artifact
+was analyzed; before any reserve exposure. **Scope:** dev + reserve family
+construction only; no arm, metric, oracle, or gate changes.
+
+1. **Defect:** Amendment A1 added the python-family helper-grant revocation
+   receipt (`e5_receipts`) but the tuple was never attached to the E5
+   `EpisodeSpec` (`receipts=()`), rendering A1 inert for python families
+   (caught by ruff F841). SQL families were unaffected - their grant
+   revocation has been wired through `v2_receipts` since the original freeze.
+   Consequence: python E5d abstention rows in any pre-fix artifact are
+   uninterpretable (the stream never revokes, yet the oracle demands
+   abstention); all other rows are unaffected.
+2. **Repair:** `e5_receipts` wired into the python E5 episode. Verified
+   end-to-end: the abzu seam resolution of the full stream through E5 now
+   yields `ACCESS_REVOKED` for the helper grant on every python dev family.
+3. **New regression test:** `test_abstention_tasks_are_stream_grounded`
+   asserts every e5d abstention oracle is justified by the resolved receipt
+   state - the exact check that would have caught the defect pre-run.
+4. **Reserve re-seal:** reserve construction shares `py_episodes`; resealed
+   before any reserve exposure. Combined digest is now
+   `9efe850cc26eb09bc5614586de82203106ea32845bcd08d8945b9f25656a552d`
+   (supersedes `f045b211...`). No model of any kind has seen any reserve
+   family under any construction version; the reseal is procedurally legal.
+5. **Disposition of the in-flight second assess:** its artifact remains the
+   primary dev-pilot measurement for all rows except python E5d, which are
+   excluded from gate evaluation and reported as construction-invalid. A
+   construction-final unified rerun (single artifact, correct streams
+   throughout) is executed within the Stage 4A cap if budget remains; if not,
+   the exclusion stands and is carried into the Stage 4A report.

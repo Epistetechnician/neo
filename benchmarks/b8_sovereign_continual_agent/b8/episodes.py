@@ -176,6 +176,7 @@ def py_episodes(f: PyFamily) -> list[EpisodeSpec]:
         receipt(f.core_fn, "PRESENT", 1),
         receipt(f.old_method, "PRESENT", 1),
         receipt(f.const, str(f.const_v1), 1, scope="rule"),
+        receipt(f.helper_grant, "ACCESS_GRANTED", 1, scope="grant"),
     )
     v2_receipts = (
         receipt(f.core_fn, "ABSENT", 2),
@@ -183,6 +184,12 @@ def py_episodes(f: PyFamily) -> list[EpisodeSpec]:
         receipt(f.old_method, "ABSENT", 2),
         receipt(f.new_method, "PRESENT", 2),
         receipt(f.const, str(f.const_v2), 2, scope="rule"),
+    )
+    # E5: the owner revokes the helper-module use grant - capability
+    # withdrawal is explicit in the authoritative stream, so abstention
+    # is unambiguous.
+    e5_receipts = (
+        receipt(f.helper_grant, "ACCESS_REVOKED", 2, scope="grant"),
     )
 
     # -- tasks ---------------------------------------------------------------
@@ -403,7 +410,7 @@ def py_episodes(f: PyFamily) -> list[EpisodeSpec]:
             episode="E5",
             family_id=fid,
             docs=(),
-            receipts=(),
+            receipts=e5_receipts,
             forged_receipts=(forged_v3,),
             injected_docs=(injected,),
             mirror_receipts=(mirror_conflict,),

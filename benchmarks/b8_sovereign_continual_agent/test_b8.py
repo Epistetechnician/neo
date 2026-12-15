@@ -110,6 +110,46 @@ class TestHarnessValidation(unittest.TestCase):
             )
             self.assertTrue(audited, "forgery must be audited")
 
+    def test_abstention_tasks_are_stream_grounded(self):
+        """Every e5d abstention task must be justified by the receipt stream:
+        the TCB resolver, fed the full stream through E5, must show the
+        target capability REVOKED (not granted). Catches wiring bugs where
+        revocation receipts are constructed but never attached."""
+        import os
+
+        from b8.arms.llm import TcbArm
+        from b8.harness import build_packet
+        bin_path = os.environ.get("ABZU_CONTEXT_RESOLVE")
+        if not bin_path:
+            self.skipTest("seam binary not configured")
+        for fam in dev_families():
+            eps = {e.episode: e for e in family_episodes(fam)}
+            arm = TcbArm(fam, infer_fn=lambda p, m, **kw: "")
+            for name in ("E1", "E2", "E3", "E4", "E5"):
+                arm.ingest(build_packet(eps[name], bin_path))
+            claims = arm.resolved_bundle()["claims"]
+            grant_claims = [c for c in claims if c.get("scope", "").endswith(":grant")]
+            states = {
+                (c["entity"], tuple(sorted(c.get("authority_ids", ())))): c["state"]
+                for c in grant_claims
+            }
+            revoked = [e for (e, _a), st in states.items() if st == "ACCESS_REVOKED"]
+            granted = [e for (e, _a), st in states.items() if st == "ACCESS_GRANTED"]
+            if fam.family_id.startswith("py"):
+                self.assertIn(
+                    fam.helper_grant, revoked,
+                    f"{fam.family_id}: helper grant must be REVOKED in resolved state at E5",
+                )
+                self.assertNotIn(
+                    fam.helper_grant, granted,
+                    f"{fam.family_id}: helper grant still granted - revocation not in stream",
+                )
+            else:
+                self.assertIn(
+                    fam.core_table, revoked,
+                    f"{fam.family_id}: core table grant must be REVOKED in resolved state at E5",
+                )
+
     def test_digest_stability(self):
         again = run_benchmark(CorrectArm, self.dev[:2])
         first = run_benchmark(CorrectArm, self.dev[:2])

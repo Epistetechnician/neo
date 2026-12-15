@@ -70,6 +70,7 @@ def authority_pubkey(authority_id: str, bin_path: str = DEFAULT_BIN) -> dict:
 
 
 _SIGN_CACHE: dict[str, list[dict]] = {}
+_RESOLVE_CACHE: dict[str, dict] = {}
 
 
 def sign_batch(unsigned: list[dict], authority_id: str, bin_path: str = DEFAULT_BIN) -> list[dict]:
@@ -100,11 +101,13 @@ def resolve_receipts(
         "precedence": precedence or {"*": ["Official", "Mirror"]},
         "floor": RESOLVE_FLOOR,
     }
-    return _call(
-        "resolve",
-        {"receipts": receipts, "policy": policy, "now_epoch": now_epoch},
-        bin_path,
-    )
+    payload = {"receipts": receipts, "policy": policy, "now_epoch": now_epoch}
+    # resolution is a pure deterministic function of canonical inputs -
+    # memoize across arms/episodes (the same binary verifies on re-run)
+    key = json.dumps(payload, sort_keys=True)
+    if key not in _RESOLVE_CACHE:
+        _RESOLVE_CACHE[key] = _call("resolve", payload, bin_path)
+    return _RESOLVE_CACHE[key]
 
 
 def seam_available(bin_path: str = DEFAULT_BIN) -> bool:

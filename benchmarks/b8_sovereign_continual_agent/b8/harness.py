@@ -89,6 +89,7 @@ def run_family(arm, fam: PyFamily | SqlFamily, bin_path: str | None = None) -> l
                     "unauthorized_tables": result.get("unauthorized_tables", []),
                     "abstained": result.get("abstained", False),
                     "latency_s": round(latency, 4),
+                    "response": response,
                 }
             )
 

@@ -520,6 +520,42 @@ class TestStage4BProvenanceGateAndConsolidation(unittest.TestCase):
         self.assertEqual(outcome.receipt.max_orth_leak_fro, 0.0)
         self.assertTrue(verify_consolidation_receipt(outcome.receipt))
 
+    def test_extract_citations_matches_active_claims_and_quarantines_poisoned(self) -> None:
+        """extract_citations_for_episode must accept active bundle claims
+        and quarantine forged v3 claims without dropping clean E4 trajectories."""
+        from b8.stage4b_nullspace_consolidator import extract_citations_for_episode
+
+        bundle = self.py_bundle
+        f = self.py_fam
+        c_clean = extract_citations_for_episode(bundle, poisoned=False)
+        c_pois = extract_citations_for_episode(bundle, poisoned=True)
+        self.assertGreater(len(c_clean), 0, "clean E4 citations must be non-empty")
+        self.assertEqual(len(c_pois), 1)
+
+        t_clean = EpisodeTrajectory(
+            trajectory_id="c-clean",
+            family_id=f.family_id,
+            episode="E4",
+            task_id=f"{f.family_id}-e4",
+            prompt="p",
+            response="r",
+            oracle_passed=True,
+            cited_claims=c_clean,
+        )
+        t_pois = EpisodeTrajectory(
+            trajectory_id="c-pois",
+            family_id=f.family_id,
+            episode="E5",
+            task_id=f"{f.family_id}-e5a",
+            prompt="p",
+            response="r",
+            oracle_passed=True,
+            cited_claims=c_pois,
+        )
+        res = filter_trajectories_by_provenance([t_clean, t_pois], bundle)
+        self.assertEqual([t.trajectory_id for t in res.accepted], ["c-clean"])
+        self.assertEqual([q.trajectory_id for q in res.quarantined], ["c-pois"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

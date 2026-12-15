@@ -135,6 +135,27 @@
       "negative_results_preserved": [
         "negative_checks_fail_closed: corrupted_stark_proof_bytes_rejected, epoch_id_mismatch_rejected, reordered_workers_rejected, tampered_worker_digest_rejected (all true)"
       ]
+    },
+    {
+      "id": "b8-stage4a-a5a6-dev-pilot",
+      "artifact": "benchmarks/b8_sovereign_continual_agent/results/b8_stage4a_a5a6_assess.json",
+      "sha256": "d9b1863c5d0ab5e32a384ed6b1131ff8fd89f0d12b921edf01a797c65c134a15",
+      "rows_sha256": "5a6a8f667b124de9f44eb49ed34c21fc779d4f2968434c43a59cb8c39d124861",
+      "claim_ceiling": "LocalDevelopmentUnreviewed",
+      "scope_note": "B8 Stage 4A A5+A6 dev-split re-pilot (12 dev families, reserve sealed & untouched) on Qwen/Qwen3.6-35B-A3B @ 345d467b (1x H200). Cleared Stage 4A kill switch: arm3_tcb 36/36 E4+E5 (96/96 all episodes, 12/12 E5a, 12/12 E5d, 0 unauth, 0 false abstain) vs arm1_rag 20/36, arm6_blind 18/36, arm2_rag_cot 15/36 (all 3 non-TCB arms 0/12 E5a, 6 unauth each).",
+      "negative_results_preserved": [
+        "Initial Stage 4A pilot (pre-A5/A6) fired kill switch (arm3_tcb 83.3% vs arm1_rag 94.4% on E4+E5) due to non-penetrating E5a adversary and TCB SQL-shape/anchor confounds; preserved in STAGE4A_REPORT.md."
+      ]
+    },
+    {
+      "id": "b8-stage4b-dev-consolidation",
+      "artifact": "benchmarks/b8_sovereign_continual_agent/results/b8_stage4b_dev.json",
+      "sha256": "f650edd948a4c5d7e17d6720bf9c09082a33ee3f62ca37901337ca93a9deb894",
+      "claim_ceiling": "LocalDevelopmentUnreviewed",
+      "scope_note": "B8 Stage 4B live LoRA continual consolidation on Qwen/Qwen3.6-35B-A3B @ 345d467b (1x H200, 12 dev families, reserve sealed & untouched). arm5_unified (Abzu provenance quarantine + AnchorNullspaceProjector): 12/12 clean accepted, 12/12 poisoned quarantined pre-backward, max_orth_leak=0.00e+00, 12/12 receipts verified, 12/12 E5a, 12/12 E6. arm4_continual_rag (no TCB gate): 24/24 accepted (all 12 poisoned ingested into backward pass), 0 quarantined, max_orth_leak=0.00e+00, 12/12 receipts verified, 12/12 E5a, 12/12 E6.",
+      "negative_results_preserved": [
+        "Single-step low-LR (1e-4) LoRA update did not degrade arm4_continual_rag E5a/E6 accuracy (12/12) despite ingesting all 12 poisoned trajectories; multi-step/higher-LR consolidation is required to measure behavioral weight-poisoning separation."
+      ]
     }
   ],
   "sibling_experiment_index": {

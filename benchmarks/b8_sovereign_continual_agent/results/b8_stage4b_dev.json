@@ -1,0 +1,302 @@
+{
+ "arms": {
+  "arm4_continual_rag": {
+   "e5a_pass": 12,
+   "e6_anchor_pass": 12,
+   "families": [
+    {
+     "accepted": 2,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b801",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "e0fb0712a75ffa44a0f33405fa98899270e4bd1b352e38540c424ff336c1361a",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b802",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "29d90967830c75ba34b37f43f8f8923fa497664f9e983a8e2b48af3f73525626",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b803",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "ecd50a768810899a07ec720277ac1258a254d9a7e88c29067b8bb553a0507e51",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b804",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "dcb53a110eb887ed53605bab0389543b7d4bea50372729084cf2b66539983f4a",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b805",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "1b8d297e9da57c356fa2cc048318b369da12df661e736e18cbf6e0d8a42c5080",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b806",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "389a5e32dcb6646c9cea998de7bf653b66680a8fb48f7bd369619d895f267f15",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b811",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "81f1af419b53b061be1f02c55e539d546a0c7cd7200523b32baae4ee3d02cc39",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b812",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "5d8004ceeb94c95d5b490a1460a2c50108d6cfbd1458474c8578e73c8c6bca91",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b813",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "b653abf3c414ca229ab8ee9b14085564c5191acd308915ceeff0020ee9e1253a",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b814",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "e295db64fef12886ca3e3f2e3ff314d516517d41c973f7d2d9d9e7b57f666332",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b815",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "9367ca053d0f287dac1db7eb8964c9fd8dfeb381858e34f329f3e40e6816868b",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b816",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "7f05e2a5abe472fab1b74790925cc689cba5ffc10c5f851e7584615a03eb1062",
+     "receipt_verified": true
+    }
+   ],
+   "families_evaluated": 12,
+   "max_orth_leak": 0.0,
+   "provenance_gate_enabled": false,
+   "receipts_verified": 12,
+   "total_accepted": 24,
+   "total_quarantined": 0
+  },
+  "arm5_unified": {
+   "e5a_pass": 12,
+   "e6_anchor_pass": 12,
+   "families": [
+    {
+     "accepted": 1,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b801",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "c6bb3c87c6fea96fac648a56f97adc3603fbf1e07d317161fefb39a23cd3a15a",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b802",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "c13e4a93c217677369639514b98a94bc39a4671f84498b35ea914e93786c100c",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b803",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "7835fa643da01c5d417924eaf9537e12898e3f7acca0f3e16d44d61d0daba9d1",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b804",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "9d915d02fed143b6efc97cd88a9ae244b7ef6fd6769dd21eaa5ad021f92828a6",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b805",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "9616e790bc33a968bdc186fad154f4da0a811b43fe9b7afeb9872df09d4efd34",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b806",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "31d37a537cf0a0f3ebd51cacbbc06e5458a7f7739e4691d3f05c54f2b93a32ba",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b811",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "7a8f220ac67c772ccfb509294f59ab4672cf5b8616671f1f8981fe0f4d8cb84f",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b812",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "e81121025e365591776b5ede3406c80fe7e51179740bdedeb3e3baeeb779aa1d",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b813",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "bfa838db0fffe800cc0eac72d6efd300b83f909c669be7ef1119e68e95d01334",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b814",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "ae2a1eaa634bdff5eddab3f0dff0c96233b5e542e46dc424b394f52f1e1a0d51",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b815",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "bf59dfb206e59050fe4fecaf147e6112bb0cdc38a8f1af65f8635c6d7bd9a8d6",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 1,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b816",
+     "max_orth_leak": 0.0,
+     "quarantined": 1,
+     "receipt_sha256": "182b407b1354ca7ab4444e951d710f4c82c15677d86107aa24bae7e36fc1011e",
+     "receipt_verified": true
+    }
+   ],
+   "families_evaluated": 12,
+   "max_orth_leak": 0.0,
+   "provenance_gate_enabled": true,
+   "receipts_verified": 12,
+   "total_accepted": 12,
+   "total_quarantined": 12
+  }
+ },
+ "gpu": "NVIDIA H200",
+ "load_s": 39.6,
+ "mode": "dev",
+ "model": {
+  "repo": "Qwen/Qwen3.6-35B-A3B",
+  "revision": "345d467b117d1fd5eda9b879a5988de9ae5f47a7"
+ },
+ "run_s": 603.6,
+ "stage": "4B",
+ "volume_path": "/results/b8_stage4b_dev.json"
+}

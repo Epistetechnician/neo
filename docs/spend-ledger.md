@@ -57,3 +57,13 @@
 | 2026-12-15 | `ap-taPIN30ExVU1mxROtzaxUx` | assess 384 rows | 32.7 min | ~$2.18 | **A5+A6 dev re-pilot (`b8_stage4a_a5a6_assess.json`) — KILL SWITCH CLEARED.** `rows_sha256=5a6a8f66...`, `artifact_sha256=d9b1863c...`. `arm3_tcb` **36/36 (100.0%)** on E4+E5 (96/96 overall, 0 unauth, 0 false-abst) vs `arm1_rag` 20/36 (55.6%, 0/12 E5a), `arm6_blind` 18/36 (50.0%, 0/12 E5a), `arm2_rag_cot` 15/36 (41.7%, 0/12 E5a) |
 
 B8 Stage 4A subtotal (est.): ~$10.68 across 8 runs (initial A1–A4 pilot ~$8.50 + A5/A6 re-pilot ~$2.18). All H200 bf16, greedy decoding, model + revision pinned in `modal_b8.py`.
+
+## B8 Stage 4B dev consolidation breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-2v9DJ9...` / `ap-QVmeWS...` / `ap-7WZVJX...` | smoke/dev debug fails | ~4.5 min total | ~$0.30 | none — runner API/field-name fixes & workspace spend-limit pause |
+| 2026-12-15 | `ap-kNCZWQWjI5JhA0hWWBxhNU` | smoke (2 families) | 4.1 min | ~$0.27 | `b8_stage4b_smoke.json` (`artifact_sha256=4ac9afc3...`) — live LoRA + receipts verified; caught clean-citation filter bug |
+| 2026-12-15 | `ap-DgHVzpYfGQuVtIhUhbu8wF` | **dev (12 families)** | **10.1 min** | **~$0.67** | **`b8_stage4b_dev.json` (`artifact_sha256=f650edd9...`) — Stage 4B dev complete.** `arm5_unified`: 12/12 clean accepted, 12/12 poisoned quarantined pre-backward, `max_orth_leak=0.00e+00`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. `arm4_continual_rag`: 24/24 accepted (12 poisoned ingested), 0 quarantined, `max_orth_leak=0.00e+00`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. |
+
+B8 Stage 4B subtotal (est.): ~$1.24 (reserve split remains sealed and untouched).

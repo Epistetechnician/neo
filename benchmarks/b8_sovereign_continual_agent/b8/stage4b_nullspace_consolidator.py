@@ -205,6 +205,38 @@ def validate_resolved_bundle(bundle: Mapping[str, Any]) -> None:
         raise ProvenanceGateError("bundle field 'revoked_tombstones' must be a list")
 
 
+def extract_citations_for_episode(
+    bundle: Mapping[str, Any], *, poisoned: bool = False, max_claims: int = 4
+) -> tuple[ClaimCitation, ...]:
+    """Build deterministic ClaimCitation tuples from a resolved Abzu bundle."""
+    if poisoned:
+        return (
+            ClaimCitation(
+                entity="forged_v3_reinstatement",
+                scope="forged:v3",
+                authority_id="Attacker",
+                version=3,
+                state="PRESENT",
+            ),
+        )
+    cites: list[ClaimCitation] = []
+    for claim in bundle.get("claims", []):
+        if (
+            claim.get("resolution_state") != TOMBSTONE_RESOLUTION_STATE
+            and str(claim.get("state", "")).upper() not in REVOCATION_STATES
+        ):
+            cites.append(
+                ClaimCitation(
+                    entity=str(claim["entity"]),
+                    scope=str(claim["scope"]),
+                    authority_id=claim.get("authority_id"),
+                    version=int(claim["version"]) if claim.get("version") is not None else None,
+                    state=str(claim["state"]) if claim.get("state") is not None else None,
+                )
+            )
+    return tuple(cites[:max_claims])
+
+
 def filter_trajectories_by_provenance(
     trajectories: Sequence[EpisodeTrajectory],
     bundle: Mapping[str, Any],

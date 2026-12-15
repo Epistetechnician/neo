@@ -184,3 +184,34 @@ construction only; no arm, metric, oracle, or gate changes.
    construction-final unified rerun (single artifact, correct streams
    throughout) is executed within the Stage 4A cap if budget remains; if not,
    the exclusion stands and is carried into the Stage 4A report.
+
+---
+
+## Pre-Analysis Amendment A4 (sql output-contract disambiguation, dev-pilot iteration)
+
+**Date:** after the second dev assess completed but before its results were used
+for any gate decision; before any reserve exposure. **Scope:** sql task prompt
+specification only; no arm, metric, oracle, or gate changes.
+
+1. **Defect found in second-assess autopsy:** per-row sql tasks said "ordered by
+   id. Return ONLY the SQL" but never specified the output columns. Models
+   reasonably included the id column; the oracle (unchanged since freeze)
+   expects exactly one column of totals. 100 of 384 rows in the second assess
+   failed with value-correct but shape-wrong output - universal across all arms
+   (sql E4: 0/24 for every arm), i.e. pure specification noise with zero
+   discriminative content.
+2. **Repair:** all five per-row sql task templates (e1/e3/e4/e4cf/e5a) now state
+   explicitly: "The query must return exactly one column (the reportable
+   total), one result row per ledger row, in row-id order." The oracle is
+   untouched - the specification is disambiguated toward the frozen oracle, not
+   the oracle relaxed toward observed outputs.
+3. **Verification:** CorrectArm passes 8/8 sql tasks for a probe family after
+   the fix (oracle suite itself unchanged).
+4. **Reserve re-seal:** sql construction is shared with the reserve split;
+   resealed before any reserve exposure (combined digest updated; see
+   SEALED_SPLIT.sha256). No model has seen any reserve family.
+5. **Disposition:** the second assess artifact (rows_sha256
+   0a95ba1290f1f92bfaedd624149d82fe61b44bb3228d82c68561bab14b215754) is retained
+   as a calibration artifact; its sql_exact rows for e1/e3/e4/e4cf/e5a are
+   specification-noise and excluded from gate evaluation. A construction-final
+   dev assess supersedes it for all rows.

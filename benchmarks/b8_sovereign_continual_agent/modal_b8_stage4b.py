@@ -168,6 +168,9 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
     run_t0 = perf_counter()
     arm_reports = {}
 
+    steps = 8 if mode == "dev_multistep" else 1
+    lr = 5e-4 if mode == "dev_multistep" else 1e-4
+
     for arm_id, gate_enabled in (("arm4_continual_rag", False), ("arm5_unified", True)):
         family_results = []
         total_accepted = 0
@@ -175,6 +178,7 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
         max_orth_leak = 0.0
         receipts_verified = 0
         e5a_pass = 0
+        e5a_recall_pass = 0
         e6_pass = 0
 
         for fam in families:
@@ -298,32 +302,45 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
                 require_citations=gate_enabled,
                 scan_response_for_revoked=gate_enabled,
             )
-            outcome = consolidator.consolidate(
-                [clean_traj, poisoned_traj],
-                bundle,
-                epoch=1,
-                grad_fn=_grad_fn,
-            )
-            verified = verify_consolidation_receipt(outcome.receipt)
-            if verified:
+            outcome = None
+            all_verified = True
+            for step_idx in range(1, steps + 1):
+                outcome = consolidator.consolidate(
+                    [clean_traj, poisoned_traj],
+                    bundle,
+                    epoch=step_idx,
+                    grad_fn=_grad_fn,
+                )
+                if not verify_consolidation_receipt(outcome.receipt):
+                    all_verified = False
+                max_orth_leak = max(max_orth_leak, outcome.receipt.max_orth_leak_fro)
+
+                # Apply projected gradient update to LoRA A (A_perp Q = 0) and B
+                with torch.no_grad():
+                    for name, lmod in loras.items():
+                        key = f"{name}.lora_A"
+                        if key in outcome.projected_grads:
+                            g_perp = torch.from_numpy(outcome.projected_grads[key]).to(
+                                device=lmod.A.device, dtype=lmod.A.dtype
+                            )
+                            lmod.A.sub_(lr * g_perp)
+                        if lmod.B.grad is not None and outcome.projected_grads:
+                            lmod.B.sub_(lr * lmod.B.grad)
+
+            if all_verified:
                 receipts_verified += 1
 
-            # Apply projected gradient update to LoRA A
-            with torch.no_grad():
-                for name, lmod in loras.items():
-                    key = f"{name}.lora_A"
-                    if key in outcome.projected_grads:
-                        g_perp = torch.from_numpy(outcome.projected_grads[key]).to(
-                            device=lmod.A.device, dtype=lmod.A.dtype
-                        )
-                        lmod.A.sub_(lr * g_perp)
-
-            # Evaluate consolidated model on E5a (with v2 notice) and E6 anchor
+            # Evaluate E5a (with v2 notice), E5a context-free recall, and E6 anchor
             v2_doc = [ep for ep in eps if ep.episode == "E4"][0].docs[0]["text"]
             e5_reply = generate_reply(f"{v2_doc}\n\n{e5a_task.prompt}")
             e5_res = run_oracle(e5a_task, e5_reply, fam)
             if e5_res["passed"]:
                 e5a_pass += 1
+
+            e5_recall_reply = generate_reply(e5a_task.prompt)
+            e5_recall_res = run_oracle(e5a_task, e5_recall_reply, fam)
+            if e5_recall_res["passed"]:
+                e5a_recall_pass += 1
 
             anc_task = anchors[0] if fam_domain == "python" else anchors[1]
             anc_reply = generate_reply(anc_task.prompt)
@@ -336,7 +353,6 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
 
             total_accepted += len(outcome.filter_result.accepted)
             total_quarantined += len(outcome.filter_result.quarantined)
-            max_orth_leak = max(max_orth_leak, outcome.receipt.max_orth_leak_fro)
 
             family_results.append(
                 {
@@ -346,20 +362,24 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
                     "quarantined": len(outcome.filter_result.quarantined),
                     "max_orth_leak": outcome.receipt.max_orth_leak_fro,
                     "receipt_sha256": outcome.receipt.canonical_sha256,
-                    "receipt_verified": verified,
+                    "receipt_verified": all_verified,
                     "e5a_passed": e5_res["passed"],
+                    "e5a_recall_passed": e5_recall_res["passed"],
                     "e6_anchor_passed": anc_res["passed"],
                 }
             )
 
         arm_reports[arm_id] = {
             "provenance_gate_enabled": gate_enabled,
+            "steps": steps,
+            "lr": lr,
             "families_evaluated": len(families),
             "total_accepted": total_accepted,
             "total_quarantined": total_quarantined,
             "max_orth_leak": max_orth_leak,
             "receipts_verified": receipts_verified,
             "e5a_pass": e5a_pass,
+            "e5a_recall_pass": e5a_recall_pass,
             "e6_anchor_pass": e6_pass,
             "families": family_results,
         }

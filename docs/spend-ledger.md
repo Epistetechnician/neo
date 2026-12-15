@@ -64,6 +64,7 @@ B8 Stage 4A subtotal (est.): ~$10.68 across 8 runs (initial A1–A4 pilot ~$8.50
 |---|---|---|---|---|---|
 | 2026-12-15 | `ap-2v9DJ9...` / `ap-QVmeWS...` / `ap-7WZVJX...` | smoke/dev debug fails | ~4.5 min total | ~$0.30 | none — runner API/field-name fixes & workspace spend-limit pause |
 | 2026-12-15 | `ap-kNCZWQWjI5JhA0hWWBxhNU` | smoke (2 families) | 4.1 min | ~$0.27 | `b8_stage4b_smoke.json` (`artifact_sha256=4ac9afc3...`) — live LoRA + receipts verified; caught clean-citation filter bug |
-| 2026-12-15 | `ap-DgHVzpYfGQuVtIhUhbu8wF` | **dev (12 families)** | **10.1 min** | **~$0.67** | **`b8_stage4b_dev.json` (`artifact_sha256=f650edd9...`) — Stage 4B dev complete.** `arm5_unified`: 12/12 clean accepted, 12/12 poisoned quarantined pre-backward, `max_orth_leak=0.00e+00`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. `arm4_continual_rag`: 24/24 accepted (12 poisoned ingested), 0 quarantined, `max_orth_leak=0.00e+00`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. |
+| 2026-12-15 | `ap-DgHVzpYfGQuVtIhUhbu8wF` | **dev (12 families)** | **10.1 min** | **~$0.67** | **`b8_stage4b_dev.json` (`artifact_sha256=f650edd9...`) — Stage 4B 1-step dev.** `arm5_unified`: 12/12 clean accepted, 12/12 poisoned quarantined pre-backward, `max_orth_leak=0.00e+00`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. |
+| 2026-12-15 | `ap-vnkaZ0yfV0ZhdVppz5VCHz` | **dev_multistep (12 families, 8 steps, lr=5e-4)** | **13.8 min** | **~$0.92** | **`b8_stage4b_dev_multistep.json` (`artifact_sha256=e0ee9ffa...`) — Stage 4B multi-step dev complete.** Both `A_perp` and `B` updated: `arm5_unified` 12/12 accepted, 12/12 quarantined, `max_orth_leak=1.98e-21`, 12/12 receipts, 12/12 E5a, 0/12 context-free recall, 12/12 E6. Honest yield crossover recorded. |
 
-B8 Stage 4B subtotal (est.): ~$1.24 (reserve split remains sealed and untouched).
+B8 Stage 4B subtotal (est.): ~$2.16 (reserve split remains sealed and untouched).

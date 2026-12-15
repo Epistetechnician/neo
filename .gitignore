@@ -39,3 +39,9 @@ weights/
 checkpoints/
 benchmarks/b1_real_qwen/*_raw.json
 benchmarks/b6_multihost_wan/epoch_workspace/governor_bundle.json
+
+# LaTeX build artifacts
+paper/*.aux
+paper/*.blg
+paper/*.log
+paper/*.out

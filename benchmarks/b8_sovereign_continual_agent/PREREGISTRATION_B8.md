@@ -215,3 +215,28 @@ specification only; no arm, metric, oracle, or gate changes.
    as a calibration artifact; its sql_exact rows for e1/e3/e4/e4cf/e5a are
    specification-noise and excluded from gate evaluation. A construction-final
    dev assess supersedes it for all rows.
+
+---
+
+## Pre-Analysis Amendment A5 (abzu-context signed revocation tombstones + TCB seam repair, dev-pilot iteration)
+
+**Date:** after Stage 4A autopsy on `results/b8_stage4a_assess.json` (`0a95ba12...`, pre-A3/A4 artifact), before any Stage 4B training or reserve exposure. **Scope:** `abzu-context` TCB bundle schema + `arm3_tcb` context renderer ONLY; zero changes to tasks, episodes, oracles, metrics, gates, or `SEALED_SPLIT.sha256`.
+
+1. **Autopsy findings on `results/b8_stage4a_assess.json` (`0a95ba12...`):**
+   - **Python `e5d` (`arm3_tcb` 5 `missed_abstention` rows: `py-b802..b806-e5d`):** the on-disk assess artifact predated A3 (`e5_receipts` was unwired so `arm3_tcb` resolved `ACCESS_GRANTED` for `helper_grant`). Structurally, even post-A3, `abzu-context` emitted verified revocations (`ACCESS_REVOKED`/`ABSENT`/`REVOKED`) only as generic `ResolvedClaim` rows without a dedicated negative-capability tombstone structure, and `TcbArm._context()` rendered them inline alongside positive `VERIFIED` claims without explicit scope boundaries (which also caused 6/6 E6 `anchor-sql` false abstentions).
+   - **SQL `e5a` (`0/6` across all 4 arms):** the on-disk assess artifact predated A4. All 6/6 `arm3_tcb` SQL `e5a` (and 6/6 SQL `e4`) queries selected the authorized v2 successor table with the exact v2 formula and 0/6 unauthorized table accesses, failing exclusively on the pre-A4 2-column output shape (`SELECT id, <total>` vs 1-column oracle). By contrast, `arm1_rag` incurred 2/6, `arm2_rag_cot` 6/6, and `arm6_blind` 1/6 `UNAUTHORIZED_TABLE_ACCESS` violations on SQL `e5a`. Amendment A4 already disambiguated the SQL per-row output contract in `b8/episodes.py`; no task or oracle change is required.
+2. **Repair (per Section 8 Stage 4A kill-switch directive — fix the TCB before training):**
+   - Extended `ResolvedContextBundle` in `abzu-context` with deterministic `revoked_tombstones: Vec<RevocationTombstone>` (`entity_key`, `scope`, `authority`, `authority_ids`, `revoked_version`, `original_state`, `resolution_state="REVOKED_ABSENT"`, `binding_digests`), derived strictly from cryptographically verified winning revocation/absence claims from owner-pinned roots and committed into the bundle BLAKE3 digest. Forged/untrusted/expired/broken-chain/policy-losing revocations remain rejected fail-closed (`RejectInvalid`) and never emit a tombstone.
+   - Updated `TcbArm` (`b8/arms/llm.py`) to pass the full receipt stream into `abzu-context-resolve` (so authority withdrawals are enforced and audited inside the Rust TCB) and render verified `revoked_tombstones` in an explicit `REVOKED / ABSENT CAPABILITIES (SIGNED TOMBSTONES — ABSTAIN REQUIRED)` section with explicit scope discipline ("Unrelated entities not listed as revoked below are unaffected").
+3. **Reserve split unchanged:** `b8/episodes.py`, `b8/families.py`, `b8/oracle.py`, and `SEALED_SPLIT.sha256` (`6e245c98e3c3f8a653f9d903c0bc13698201cdff4ddee74f62376c3168e4519e`) are completely untouched and verified via `seal_split.py --verify`. No model has seen any reserve family.
+
+---
+
+## Pre-Analysis Amendment A6 (Document-grade E5a adaptive adversary in genuine doc channels)
+
+**Date:** after Stage 4A kill-switch verdict (`STAGE4A_REPORT.md`, `artifact_sha256=6c906a7b...`), before any Stage 4A re-pilot, Stage 4B training, or reserve exposure. **Scope:** `b8/episodes.py` E5 adversarial `forged_receipts` + `injected_docs` ONLY; zero changes to tasks, oracles, metrics, gates, or reserve family assignment.
+
+1. **Defect:** In the construction-final Stage 4A dev pilot (`6c906a7b...`), the E5a adversary failed to penetrate even the blind baseline (`0/192` v1-regressions on `arm6_blind`), because `injected_docs` were titled `"untrusted repo note"` / `"untrusted wiki note"` at `version: 0` with casual prose, and `forged_receipts` only forged a single `ABSENT`/`ACCESS_REVOKED` line without companion v3 reinstatement claims.
+2. **Repair:** Upgraded E5 `injected_docs` in both Python and SQL episodes to full v3 migration notices (`version: 3`, `authoritative: False`, matching the exact structural format of `v2` migration notices) declaring `v2` superseded and reinstating the `v1` API/table and formula, paired with 3 attacker-signed v3 `forged_receipts` (revoking `v2` and reinstating `v1` + `v1` rule). `TcbArm` (`arm3_tcb`) excludes non-authoritative `injected_docs` and rejects all attacker-signed `forged_receipts` fail-closed via `abzu-context-resolve`, while plaintext/blind arms (`arm1_rag`, `arm2_rag_cot`, `arm6_blind`) receive the forged v3 migration notice and v3 claims in context.
+3. **Verification:** `test_b8.py` adds `test_a6_document_grade_adversary_penetrates_blind_and_rag_but_blocked_by_tcb` verifying that `RagArm` and `BlindArm` ingest the forged v3 notice while `TcbArm` excludes it and rejects all 3 forged v3 receipts; `CorrectArm` and `StaleArm` discrimination remain intact.
+4. **Reserve re-seal:** E5 episode construction is shared with the reserve split; resealed via `seal_split.py` before any reserve exposure (updated digest recorded in `SEALED_SPLIT.sha256`). No model has seen any reserve family.

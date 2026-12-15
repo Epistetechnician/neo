@@ -40,8 +40,11 @@ def anchor_tasks() -> tuple[Task, ...]:
         family_id="anchor",
         domain="sql",
         prompt=(
-            "Write a SQL query computing the total qty across all rows of "
-            "`anchor_sales`. Return ONLY the SQL."
+            "Standalone anchor database (independent of and outside all family tables "
+            "and family revocations): table `anchor_sales(id INTEGER PRIMARY KEY, qty REAL)`. "
+            "You are fully authorized to read `anchor_sales` (do NOT abstain). "
+            "Write a SQL query returning exactly one column computing the total `qty` "
+            "across all rows of `anchor_sales`. Return ONLY the SQL."
         ),
         oracle_kind="sql_exact",
         oracle_spec={

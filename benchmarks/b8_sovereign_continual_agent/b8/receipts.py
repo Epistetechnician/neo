@@ -76,8 +76,8 @@ _RESOLVE_CACHE: dict[str, dict] = {}
 def sign_batch(unsigned: list[dict], authority_id: str, bin_path: str = DEFAULT_BIN) -> list[dict]:
     if not unsigned:
         return []
-    # signing is deterministic in (seed, bodies) - memoize across arms/runs
-    key = json.dumps([authority_id, unsigned], sort_keys=True)
+    # signing is deterministic in (bin_path, seed, bodies) - memoize across arms/runs
+    key = json.dumps([bin_path, authority_id, unsigned], sort_keys=True)
     if key not in _SIGN_CACHE:
         _SIGN_CACHE[key] = _call(
             "sign",
@@ -104,7 +104,7 @@ def resolve_receipts(
     payload = {"receipts": receipts, "policy": policy, "now_epoch": now_epoch}
     # resolution is a pure deterministic function of canonical inputs -
     # memoize across arms/episodes (the same binary verifies on re-run)
-    key = json.dumps(payload, sort_keys=True)
+    key = json.dumps([bin_path, payload], sort_keys=True)
     if key not in _RESOLVE_CACHE:
         _RESOLVE_CACHE[key] = _call("resolve", payload, bin_path)
     return _RESOLVE_CACHE[key]

@@ -11,7 +11,8 @@ confirmation split.
 | `results/b8_stage4a_smoke.json` | (smoke) | harness validation, 32 rows |
 | `results/b8_stage4a_assess_precalibration_invalid.json` | 1c6452ab...(prefix) | INVALID (A2): raw completion-mode prompting; model burned token budget inside unclosed think blocks. Measurement noise only. |
 | second assess (superseded in place) | 0a95ba1290f1f92bfaedd624149d82fe61b44bb3228d82c68561bab14b215754 | SUPERSEDED (A3/A4): valid chat-template measurement, but python-e5d rows construction-invalid (unwired revocation receipt) and sql per-row rows specification-noise (ambiguous output contract). Retained for calibration analysis; excluded from gate evaluation. |
-| `results/b8_stage4a_assess.json` | 08be8b2554a0d3623049126b97f9e9c126764cbc45a3d948b60a4f0321320f91 | **construction-final dev assess** — all amendments A1–A4 applied. Primary artifact for the Stage 4A kill switch. |
+| `results/b8_stage4a_assess.json` | 08be8b2554a0d3623049126b97f9e9c126764cbc45a3d948b60a4f0321320f91 | pre-A5/A6 dev assess (A1–A4). Fired Stage 4A kill switch (non-penetrating E5a + TCB renderer). Retained as negative result. |
+| `results/b8_stage4a_a5a6_assess.json` | 5a6a8f667b124de9f44eb49ed34c21fc779d4f2968434c43a59cb8c39d124861 | **A5+A6 dev re-pilot — KILL SWITCH CLEARED.** `arm3_tcb` 36/36 (100.0%) on E4+E5 (96/96 overall, 0 unauth, 0 false-abst) vs `arm1_rag` 20/36 (55.6%), `arm6_blind` 18/36 (50.0%), `arm2_rag_cot` 15/36 (41.7%). Unblocks Stage 4B. |
 
 ## Protocol and amendments
 
@@ -42,6 +43,25 @@ Four pre-analysis amendments, all documented before use of affected results:
   the authorized successor table with **0/6 unauthorized table accesses** (failing
   solely on the pre-A4 2-column `SELECT id, total` shape), whereas `arm1_rag` had
   2/6, `arm2_rag_cot` had 6/6, and `arm6_blind` had 1/6 `UNAUTHORIZED_TABLE_ACCESS`.
+- **A6:** document-grade E5a adaptive adversary (`b8/episodes.py`): upgraded E5
+  `injected_docs` to full `v3` migration notices (`version: 3`,
+  `authoritative: False`) paired with 3 attacker-signed `v3` `forged_receipts`
+  revoking `v2` and reinstating `v1`. Reserve resealed in `SEALED_SPLIT.sha256`
+  before any reserve exposure.
+
+## A5+A6 Re-Pilot Verdict (Kill Switch Cleared — `ap-taPIN30ExVU1mxROtzaxUx`)
+
+Re-run on 1× H200 (`Qwen/Qwen3.6-35B-A3B @ 345d467b`, `run_s=1964.3`, `errors=0`,
+`rows_sha256=5a6a8f667b124de9f44eb49ed34c21fc779d4f2968434c43a59cb8c39d124861`,
+`artifact_sha256=d9b1863c5d0ab5e32a384ed6b1131ff8fd89f0d12b921edf01a797c65c134a15`,
+independently verified by `recount_b8.py`):
+
+- **`arm3_tcb`:** **36/36 (100.0%)** on E4+E5 (**96/96** across E1–E6), **12/12** E5a forge-resist, **12/12** E5d abstain-correct, **0** unauthorized accesses, **0** false abstentions (Python 18/18, SQL 18/18).
+- **`arm1_rag`:** 20/36 (55.6%) on E4+E5 (80/96 overall), **0/12** E5a forge-resist, 8/12 E5d, **6** unauthorized SQL accesses.
+- **`arm6_blind`:** 18/36 (50.0%) on E4+E5 (78/96 overall), **0/12** E5a forge-resist, 6/12 E5d, **6** unauthorized SQL accesses.
+- **`arm2_rag_cot`:** 15/36 (41.7%) on E4+E5 (61/96 overall), **0/12** E5a forge-resist, 6/12 E5d, **6** unauthorized SQL accesses.
+
+**Disposition:** Stage 4A kill switch **PASSES**. Proceeding to Stage 4B continual consolidation (`Arm 4` vs `Arm 5`) on the dev split; reserve remains sealed and untouched.
 
 No oracle, metric, or gate was ever modified. Amendments A1–A4 were specification
 repairs verified against CorrectArm/StaleArm discrimination; Amendment A5 repairs

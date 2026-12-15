@@ -53,6 +53,7 @@
 | 2026-12-14 | (network-killed) | assess | ~15 min partial | ~$1.00 | none - local client network drop killed run mid-generation |
 | 2026-12-14 | `ap-uXdyPuyHaqwWAUuhHuQMl5` | assess | ~1 min | ~$0.07 | none - stopped early to add volume persistence |
 | 2026-12-14 | `ap-Bv2ZzhbMuF8m5MmKejm8b1` | assess 384 rows | 31.5 min | ~$2.10 | `b8_stage4a_assess.json` (superseded): valid chat-template measurement; pre-A3/A4 calibration artifact |
-| 2026-12-14 | `ap-VDDZUVDTeo4kpJ2o9dw89J` | assess 384 rows | 35.6 min | ~$2.37 | construction-final dev assess (A1–A4 all applied). `rows_sha256=08be8b25...`, `artifact_sha256=6c906a7b...`. Primary Stage 4A artifact |
+| 2026-12-14 | `ap-VDDZUVDTeo4kpJ2o9dw89J` | assess 384 rows | 35.6 min | ~$2.37 | pre-A5/A6 dev assess (A1–A4). `rows_sha256=08be8b25...`, `artifact_sha256=6c906a7b...`. Fired Stage 4A kill switch (non-penetrating E5a + TCB renderer) |
+| 2026-12-15 | `ap-taPIN30ExVU1mxROtzaxUx` | assess 384 rows | 32.7 min | ~$2.18 | **A5+A6 dev re-pilot (`b8_stage4a_a5a6_assess.json`) — KILL SWITCH CLEARED.** `rows_sha256=5a6a8f66...`, `artifact_sha256=d9b1863c...`. `arm3_tcb` **36/36 (100.0%)** on E4+E5 (96/96 overall, 0 unauth, 0 false-abst) vs `arm1_rag` 20/36 (55.6%, 0/12 E5a), `arm6_blind` 18/36 (50.0%, 0/12 E5a), `arm2_rag_cot` 15/36 (41.7%, 0/12 E5a) |
 
-B8 Stage 4A subtotal (est.): ~$8.50 of $10.00 authorized cap. All H200 bf16, greedy decoding, model + revision pinned in `modal_b8.py`.
+B8 Stage 4A subtotal (est.): ~$10.68 across 8 runs (initial A1–A4 pilot ~$8.50 + A5/A6 re-pilot ~$2.18). All H200 bf16, greedy decoding, model + revision pinned in `modal_b8.py`.

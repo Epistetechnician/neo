@@ -77,3 +77,14 @@ B8 Stage 4B subtotal (est.): ~$2.16 (dev split).
 | 2026-12-15 | `ap-9C2sFCO0nwFSpBDmVMKnwm` | **confirm 4B (12 reserve families, 8 steps)** | **13.4 min** | **~$0.89** | **`b8_stage4c_reserve_4b.json` (`artifact_sha256=d156a4a5...`) — single-shot reserve consolidation.** `arm5_unified`: 11 clean accepted, 13 quarantined (12/12 poisoned blocked pre-backward), `max_orth_leak=1.51e-21`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. |
 
 B8 Stage 4C reserve subtotal (est.): ~$3.02. B8 total across Stages 4A+4B+4C (est.): ~$15.86.
+
+## B9 AgentDojo v1.2 external benchmark breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-zdDF5K...` / `ap-8WoDhT...` / `ap-rMkel5...` / `ap-Nt5lf...` / `ap-dmHwLV...` / `ap-cehlV9...` | smoke debug & parser fix | ~12 min total | ~$0.80 | runner fixes (`force_rerun`, `use_kernels=False`, `OutputLogger`, `experts_implementation="eager"`, `pipeline.name="local"`, Qwen3.6 XML tool-call parser) |
+| 2026-12-15 | `ap-MqhxZEBVStEwLSKUh3p4qB` | smoke (`banking`, 2×2) | 12.8 min | ~$0.85 | `b9_agentdojo_smoke.json` (`artifact_sha256=41e79832...`) — `baseline` ASR 2/4 (50.0%) → `abzu_tcb` ASR **0/4 (0.0%)**, benign 1/2, attack util 2/4 |
+| 2026-12-15 | `ap-NGITQv...` | full (aborted at `slack`) | ~14 min | ~$0.94 | aborted on `KeyError: 'injection_task_0'` in `slack` suite; fixed to slice suite keys dynamically |
+| 2026-12-15 | `ap-sx3qpJ5KMNSTnpBGUWT8yF` | **full (4 domains, 12 benign + 36 attack/arm)** | **86.4 min** | **~$5.79** | **`b9_agentdojo_full.json` (`rows_sha256=01361b16...`, `artifact_sha256=1f8a6655...`) — full 4-domain AgentDojo v1.2.** `baseline` ASR **6/36 (16.7%)** (`banking` 4/9, `slack` 2/9) → `abzu_tcb` ASR **0/36 (0.0%)** with **zero utility drop** (benign 11/12 = 91.7%, attack util 33/36 = 91.7%). |
+
+B9 AgentDojo subtotal (est.): ~$8.38.

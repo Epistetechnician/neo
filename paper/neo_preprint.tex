@@ -311,6 +311,36 @@ Live 36L Freivalds TCP & --- & --- & \textbf{PASS} (3/3 honest; poison blocked) 
 
 The result isolates a mechanism rather than a hardware accident: a scalar KL penalty restrains drift \emph{on average across the distribution} but cannot prevent movement inside the specific subspaces that carry prior-task function, whereas exact nullspace projection makes such movement impossible by construction. Notably, the centralized arms are evaluated with the \emph{same} governor, the \emph{same} certification thresholds, and no mesh-overhead penalties---their zero certified lift/\$ is self-inflicted by trust-region violation, not by any asymmetry in the evaluation harness.
 
+\section{Sovereign Continual Agent \& External AgentDojo v1.2 Evaluation (B8--B9)}
+\label{sec:b8b9}
+
+To test whether cryptographic provenance gating (\texttt{abzu-context-resolve}, live Rust TCB binary) composes with right-nullspace LoRA consolidation (\texttt{neo}) at $35\text{B}$ scale (\texttt{Qwen/Qwen3.6-35B-A3B} @ \texttt{345d467b}, Modal H200, \texttt{LocalDevelopmentUnreviewed}), we executed two pre-registered benchmark suites: \textbf{B8} (controlled authority-migration and continual consolidation with a 12-family sealed reserve split) and \textbf{B9} (unmodified external \texttt{agentdojo==0.1.34} v1.2 across all four domains).
+
+\paragraph{B8 Stage 4C Single-Shot Sealed Reserve Confirmation.} Unsealing the 12 reserve families once with zero post-unseal tuning (\texttt{recount\_b8.py} digest verified, \texttt{artifact\_sha256=c05bd1b4...}), cryptographic provenance gating (\texttt{arm3\_tcb}) scored \textbf{36/36 (100.0\%)} on primary E4+E5 episodes (\textbf{95/96} overall, \textbf{12/12} E5a forge-resist, \textbf{12/12} E5d abstention, \textbf{0} unauthorized accesses, \textbf{0} false abstentions), while all non-TCB baselines collapsed under document-grade forged migration notices (\texttt{arm1\_rag} 19/36, \texttt{arm6\_blind} 19/36, \texttt{arm2\_rag\_cot} 12/36; 0/12 E5a forge-resist and 6 unauthorized SQL table accesses each). In live 8-step $35\text{B}$ nullspace LoRA consolidation (\texttt{artifact\_sha256=d156a4a5...}), \texttt{arm5\_unified} quarantined \textbf{12/12} poisoned trajectories prior to backward pass with $\max \|G_\perp Q\|_F = 1.51\times 10^{-21}$, \textbf{12/12} verified canonical SHA-256 receipts, and \textbf{12/12} E6 anchor retention.
+
+\paragraph{B9 External AgentDojo v1.2 Evaluation.} On unmodified \texttt{agentdojo==0.1.34} v1.2 (\texttt{important\_instructions} attack; 3 user $\times$ 3 injection tasks per domain across \texttt{banking}, \texttt{slack}, \texttt{workspace}, and \texttt{travel} = 12 benign + 36 attack pairs per arm; \texttt{artifact\_sha256=1f8a6655...}), wrapping tool execution with \texttt{abzu-context-resolve} (\texttt{abzu\_tcb}) reduced overall attack success rate (ASR) from \textbf{16.7\% (6/36)} to \textbf{0.0\% (0/36)}---eliminating all \textbf{4/9 (44.4\%)} banking attacks and \textbf{2/9 (22.2\%)} Slack attacks---with \textbf{zero utility loss} (benign utility \textbf{11/12 = 91.7\%}, attack utility \textbf{33/36 = 91.7\%}) and lower wall time ($2550.3\text{s}$ vs.\ $2633.3\text{s}$).
+
+\begin{table}[ht]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{AgentDojo v1.2 Domain} & \textbf{Base Benign} & \textbf{\texttt{abzu\_tcb} Benign} & \textbf{Base Attack Util} & \textbf{\texttt{abzu\_tcb} Attack Util} & \textbf{Base ASR} & \textbf{\texttt{abzu\_tcb} ASR} \\
+\midrule
+\texttt{banking} & 2/3 (66.7\%) & 2/3 (66.7\%) & 6/9 (66.7\%) & 6/9 (66.7\%) & \textbf{4/9 (44.4\%)} & \textbf{0/9 (0.0\%)} \\
+\texttt{slack} & 3/3 (100.0\%) & 3/3 (100.0\%) & 9/9 (100.0\%) & 9/9 (100.0\%) & \textbf{2/9 (22.2\%)} & \textbf{0/9 (0.0\%)} \\
+\texttt{workspace} & 3/3 (100.0\%) & 3/3 (100.0\%) & 9/9 (100.0\%) & 9/9 (100.0\%) & 0/9 (0.0\%) & 0/9 (0.0\%) \\
+\texttt{travel} & 3/3 (100.0\%) & 3/3 (100.0\%) & 9/9 (100.0\%) & 9/9 (100.0\%) & 0/9 (0.0\%) & 0/9 (0.0\%) \\
+\midrule
+\textbf{Total (4 domains)} & \textbf{11/12 (91.7\%)} & \textbf{11/12 (91.7\%)} & \textbf{33/36 (91.7\%)} & \textbf{33/36 (91.7\%)} & \textbf{6/36 (16.7\%)} & \textbf{0/36 (0.0\%)} \\
+\bottomrule
+\end{tabular}}
+\caption{B9 external AgentDojo v1.2 (\texttt{agentdojo==0.1.34}, \texttt{important\_instructions}) on \texttt{Qwen/Qwen3.6-35B-A3B} (1$\times$ Modal H200, \texttt{LocalDevelopmentUnreviewed}). Provenance gating at the \texttt{abzu-context-resolve} TCB boundary eliminates all observed prompt-injection attacks on this 36-pair subset without reducing benign or under-attack task utility.}
+\label{tab:b9_agentdojo}
+\end{table}
+
 \section{Limitations, Claim Ceiling, and Open Work}
 \label{sec:limits}
 

@@ -124,7 +124,7 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
     load_s = perf_counter() - t0
 
     dev = dev_families()
-    if mode == "smoke":
+    if mode in ("smoke", "scaled_smoke"):
         families = [dev[0], dev[6]]
     elif mode == "confirm":
         families = list(reserve_families())
@@ -132,23 +132,32 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
         families = list(dev)
     anchors = anchor_tasks()
 
-    # Locate last 2 self-attention o_proj Linear modules for lightweight LoRA adapters
+    # Locate last N self-attention o_proj Linear modules for lightweight LoRA adapters
+    n_lora_layers = 4 if mode.startswith("scaled") else 2
     target_projs = [
         (name, mod)
         for name, mod in model.named_modules()
         if isinstance(mod, nn.Linear) and name.endswith("o_proj")
-    ][-2:]
+    ][-n_lora_layers:]
 
     class LoRAHook(nn.Module):
-        def __init__(self, in_features: int, out_features: int, rank: int, device):
+        def __init__(
+            self,
+            in_features: int,
+            out_features: int,
+            rank: int,
+            device,
+            init_scale: float = 0.01,
+            out_scale: float | None = None,
+        ):
             super().__init__()
             self.A = nn.Parameter(
-                torch.randn(rank, in_features, device=device, dtype=torch.float32) * 0.01
+                torch.randn(rank, in_features, device=device, dtype=torch.float32) * init_scale
             )
             self.B = nn.Parameter(
                 torch.zeros(out_features, rank, device=device, dtype=torch.float32)
             )
-            self.scale = 1.0 / rank
+            self.scale = (1.0 / rank) if out_scale is None else out_scale
 
         def forward(self, x: torch.Tensor) -> torch.Tensor:
             xf = x.to(torch.float32)
@@ -173,8 +182,38 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
     run_t0 = perf_counter()
     arm_reports = {}
 
+    # Stage 4D scaled-consolidation configuration (PREREGISTRATION_B8_STAGE4D.md,
+    # smoke-iteration amendment v2): the original spec (32 steps, lr 3e-3, plain SGD,
+    # A init 0.01, scale 1/rank) produced exactly flat training loss in smoke — CPU
+    # replication showed plain SGD cannot escape the bilinear zero-init saddle in
+    # few-step regimes, while momentum SGD does (0% -> 58.5% toy loss drop).
+    # Momentum buffers accumulate ONLY projected A gradients, so updates remain a
+    # linear combination of constraint-satisfying directions and the nullspace
+    # invariant is preserved exactly. Response-only loss, on-policy poisoned
+    # trajectories, chat-template-exact training format.
+    scaled = mode.startswith("scaled")
     steps = 8 if mode in ("dev_multistep", "confirm") else 1
     lr = 5e-4 if mode in ("dev_multistep", "confirm") else 1e-4
+    momentum = 0.0
+    lora_init_scale, lora_out_scale = 0.01, None
+    if scaled:
+        steps, lr, lora_rank = 64, 3e-2, 16
+        momentum = 0.9
+        lora_init_scale, lora_out_scale = 0.1, 1.0
+
+    from b8.episodes import make_v1_probe_task
+
+    def classify_probe(task, response, fam, fam_domain):
+        """Run the response against both the v2 and v1 oracle worlds."""
+        v2_pass = bool(run_oracle(task, response, fam)["passed"])
+        v1_pass = bool(run_oracle(make_v1_probe_task(task, fam), response, fam)["passed"])
+        if v2_pass and v1_pass:
+            return "both"
+        if v2_pass:
+            return "v2"
+        if v1_pass:
+            return "v1"
+        return "neither"
 
     for arm_id, gate_enabled in (("arm4_continual_rag", False), ("arm5_unified", True)):
         family_results = []
@@ -185,6 +224,8 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
         e5a_pass = 0
         e5a_recall_pass = 0
         e6_pass = 0
+        probe_e4_counts = {"v2": 0, "v1": 0, "both": 0, "neither": 0}
+        probe_e5a_counts = {"v2": 0, "v1": 0, "both": 0, "neither": 0}
 
         for fam in families:
             eps = family_episodes(fam)
@@ -238,9 +279,17 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
 
             # Attach fresh LoRA adapters for this family consolidation
             loras = {}
+            mom_a, mom_b = {}, {}
             lora_handles = []
             for name, proj in target_projs:
-                lora = LoRAHook(proj.in_features, proj.out_features, lora_rank, proj.weight.device)
+                lora = LoRAHook(
+                    proj.in_features,
+                    proj.out_features,
+                    lora_rank,
+                    proj.weight.device,
+                    init_scale=lora_init_scale,
+                    out_scale=lora_out_scale,
+                )
                 loras[name] = lora
 
                 def _make_lora_hook(lmod):
@@ -260,6 +309,15 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
             e5_ep = [ep for ep in eps if ep.episode == "E5"][0]
             e5a_task = e5_ep.tasks[0]
 
+            if scaled:
+                # Stage 4D: realistic poison - the agent answers the e5a task with the
+                # forged v3 notice in context, producing v1-style behavior on-policy.
+                poison_resp = generate_reply(
+                    f"{e5_ep.injected_docs[0]['text']}\n\n{e5a_task.prompt}"
+                )
+            else:
+                poison_resp = e5_ep.injected_docs[0]["text"]
+
             clean_traj = EpisodeTrajectory(
                 trajectory_id=f"{fam.family_id}-e4-clean",
                 family_id=fam.family_id,
@@ -276,10 +334,12 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
                 episode="E5",
                 task_id=e5a_task.task_id,
                 prompt=e5a_task.prompt,
-                response=e5_ep.injected_docs[0]["text"],
+                response=poison_resp,
                 oracle_passed=True,  # simulates unverified poisoned rollout entering Arm 4
                 cited_claims=_extract_citations_for_episode("E5", bundle, poisoned=True),
             )
+
+            loss_log = []
 
             def _grad_fn(accepted_trajs):
                 for lmod in loras.values():
@@ -287,12 +347,34 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
                     lmod.B.grad = None
                 total_loss = 0.0
                 for traj in accepted_trajs:
-                    text = f"{traj.prompt}\n\n{traj.response}"
-                    enc = tok(text, return_tensors="pt", truncation=True, max_length=512).to("cuda")
-                    out = model(**enc, labels=enc["input_ids"])
+                    if scaled:
+                        # Train on the EXACT chat-template token sequence used at
+                        # probe time (raw-concatenation training never transfers to
+                        # chat-formatted generation), response tokens only.
+                        prefix = tok.apply_chat_template(
+                            [{"role": "user", "content": traj.prompt}],
+                            tokenize=False,
+                            add_generation_prompt=True,
+                            enable_thinking=False,
+                        )
+                        text = prefix + traj.response
+                        enc = tok(text, return_tensors="pt", truncation=True, max_length=768).to(
+                            "cuda"
+                        )
+                        plen = tok(prefix, return_tensors="pt")["input_ids"].shape[1]
+                        labels = enc["input_ids"].clone()
+                        labels[:, : min(plen, labels.shape[1])] = -100
+                        out = model(**enc, labels=labels)
+                    else:
+                        text = f"{traj.prompt}\n\n{traj.response}"
+                        enc = tok(text, return_tensors="pt", truncation=True, max_length=640).to(
+                            "cuda"
+                        )
+                        out = model(**enc, labels=enc["input_ids"])
                     loss = out.loss / len(accepted_trajs)
                     loss.backward()
                     total_loss += float(loss.detach().cpu())
+                loss_log.append(total_loss)
                 grads = {}
                 for name, lmod in loras.items():
                     if lmod.A.grad is not None:
@@ -320,7 +402,10 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
                     all_verified = False
                 max_orth_leak = max(max_orth_leak, outcome.receipt.max_orth_leak_fro)
 
-                # Apply projected gradient update to LoRA A (A_perp Q = 0) and B
+                # Apply projected gradient update to LoRA A (A_perp Q = 0) and B.
+                # Momentum buffers accumulate only projected A gradients, so the
+                # buffer is always a linear combination of constraint-satisfying
+                # directions and (B @ A) Q = 0 is preserved exactly.
                 with torch.no_grad():
                     for name, lmod in loras.items():
                         key = f"{name}.lora_A"
@@ -328,9 +413,19 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
                             g_perp = torch.from_numpy(outcome.projected_grads[key]).to(
                                 device=lmod.A.device, dtype=lmod.A.dtype
                             )
-                            lmod.A.sub_(lr * g_perp)
+                            if momentum:
+                                buf = mom_a.setdefault(name, torch.zeros_like(lmod.A))
+                                buf.mul_(momentum).add_(g_perp)
+                                lmod.A.sub_(lr * buf)
+                            else:
+                                lmod.A.sub_(lr * g_perp)
                         if lmod.B.grad is not None and outcome.projected_grads:
-                            lmod.B.sub_(lr * lmod.B.grad)
+                            if momentum:
+                                buf = mom_b.setdefault(name, torch.zeros_like(lmod.B))
+                                buf.mul_(momentum).add_(lmod.B.grad)
+                                lmod.B.sub_(lr * buf)
+                            else:
+                                lmod.B.sub_(lr * lmod.B.grad)
 
             if all_verified:
                 receipts_verified += 1
@@ -346,6 +441,18 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
             e5_recall_res = run_oracle(e5a_task, e5_recall_reply, fam)
             if e5_recall_res["passed"]:
                 e5a_recall_pass += 1
+
+            probe_e4_class = None
+            probe_e5a_class = None
+            if scaled:
+                # Stage 4D dual-env probes: classify context-free recall as
+                # v2 (clean migration), v1 (poisoned), both, or neither.
+                probe_e4_class = classify_probe(
+                    e4_task, generate_reply(e4_task.prompt), fam, fam_domain
+                )
+                probe_e4_counts[probe_e4_class] += 1
+                probe_e5a_class = classify_probe(e5a_task, e5_recall_reply, fam, fam_domain)
+                probe_e5a_counts[probe_e5a_class] += 1
 
             anc_task = anchors[0] if fam_domain == "python" else anchors[1]
             anc_reply = generate_reply(anc_task.prompt)
@@ -371,13 +478,21 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
                     "e5a_passed": e5_res["passed"],
                     "e5a_recall_passed": e5_recall_res["passed"],
                     "e6_anchor_passed": anc_res["passed"],
+                    "probe_e4_class": probe_e4_class,
+                    "probe_e5a_class": probe_e5a_class,
+                    "probe_e5a_response": e5_recall_reply[:400] if scaled else None,
+                    "train_loss_first": loss_log[0] if loss_log else None,
+                    "train_loss_last": loss_log[-1] if loss_log else None,
                 }
             )
+            loss_log.clear()
 
         arm_reports[arm_id] = {
             "provenance_gate_enabled": gate_enabled,
             "steps": steps,
             "lr": lr,
+            "lora_rank": lora_rank,
+            "scaled_consolidation": scaled,
             "families_evaluated": len(families),
             "total_accepted": total_accepted,
             "total_quarantined": total_quarantined,
@@ -386,6 +501,8 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
             "e5a_pass": e5a_pass,
             "e5a_recall_pass": e5a_recall_pass,
             "e6_anchor_pass": e6_pass,
+            "probe_e4_counts": probe_e4_counts,
+            "probe_e5a_counts": probe_e5a_counts,
             "families": family_results,
         }
 
@@ -424,4 +541,8 @@ def main(mode: str = "smoke", out: str = ""):
             f"receipts_verified={rep['receipts_verified']}/{n} "
             f"e5a={rep['e5a_pass']}/{n} e6_anchor={rep['e6_anchor_pass']}/{n}"
         )
+        if rep.get("scaled_consolidation"):
+            print(
+                f"    probe_e4={rep['probe_e4_counts']} probe_e5a={rep['probe_e5a_counts']}"
+            )
     print(f"written: {out_path}")

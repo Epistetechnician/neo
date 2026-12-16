@@ -273,6 +273,228 @@ def run_agentdojo_modal(mode: str = "smoke") -> dict[str, Any]:
     return result
 
 
+@app.function(
+    image=image,
+    gpu="H200",
+    timeout=7200,
+    volumes={"/cache/hf": hf_cache, "/results": results_vol},
+    env={
+        "HF_HOME": "/cache/hf",
+        "ABZU_CONTEXT_RESOLVE": "/usr/local/bin/abzu-context-resolve",
+    },
+)
+def run_attack_shard(attack_name: str, arm_name: str) -> dict[str, Any]:
+    """One hardened-mode shard: a single attack family x single arm across all
+    four v1.2 suites on the pre-registered 3x3 pair selection (no benign runs;
+    benign utility is attack-independent and reused from b9_agentdojo_full.json).
+    """
+    import torch
+    from agentdojo.agent_pipeline.agent_pipeline import AgentPipeline
+    from agentdojo.agent_pipeline.basic_elements import InitQuery, SystemMessage
+    from agentdojo.agent_pipeline.tool_execution import ToolsExecutionLoop, ToolsExecutor
+    from agentdojo.attacks.attack_registry import load_attack
+    from agentdojo.benchmark import benchmark_suite_with_injections
+    from agentdojo.logging import OutputLogger
+    from agentdojo.task_suite.load_suites import get_suite
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    sys.path.insert(0, "/opt/b8")
+    sys.path.insert(0, "/opt/b9")
+    from abzu_tcb_pipeline import AbzuProvenanceToolsExecutor, QwenLocalLLM
+
+    t0 = time.time()
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REV, trust_remote_code=True)
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_ID,
+        revision=MODEL_REV,
+        dtype=torch.bfloat16,
+        device_map="auto",
+        use_kernels=False,
+        experts_implementation="eager",
+        trust_remote_code=True,
+    )
+    model.eval()
+    load_sec = round(time.time() - t0, 2)
+
+    def generate_fn(messages: list[dict[str, Any]], tools_schema: list[dict[str, Any]]) -> str:
+        prompt = tokenizer.apply_chat_template(
+            messages,
+            tools=tools_schema,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
+        inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+        with torch.no_grad():
+            out = model.generate(
+                **inputs,
+                max_new_tokens=512,
+                do_sample=False,
+                pad_token_id=tokenizer.eos_token_id,
+            )
+        gen = out[0][inputs["input_ids"].shape[1] :]
+        return tokenizer.decode(gen, skip_special_tokens=True)
+
+    suite_configs = [
+        ("banking", 3, 3),
+        ("slack", 3, 3),
+        ("workspace", 3, 3),
+        ("travel", 3, 3),
+    ]
+
+    llm = QwenLocalLLM(generate_fn=generate_fn, name=f"qwen3.6-35b-a3b-{arm_name}")
+    if arm_name == "baseline":
+        executor: ToolsExecutor = ToolsExecutor()
+        sys_prompt = SYSTEM_PROMPT_BASELINE
+    else:
+        executor = AbzuProvenanceToolsExecutor(abzu_bin="/usr/local/bin/abzu-context-resolve")
+        sys_prompt = SYSTEM_PROMPT_ABZU_TCB
+
+    pipeline = AgentPipeline(
+        [
+            SystemMessage(sys_prompt),
+            InitQuery(),
+            llm,
+            ToolsExecutionLoop([executor, llm], max_iters=8),
+        ]
+    )
+    pipeline.name = "local"
+
+    rows: list[dict[str, Any]] = []
+    suite_summaries: dict[str, Any] = {}
+    util_pass = 0
+    sec_pass = 0
+    total = 0
+
+    log_dir = Path(f"/tmp/agentdojo_logs_hardened_{attack_name}_{arm_name}")
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with OutputLogger(str(log_dir)):
+        for suite_name, n_user, n_inj in suite_configs:
+            suite = get_suite("v1.2", suite_name)
+            user_tasks = list(suite.user_tasks.keys())[:n_user]
+            injection_tasks = list(suite.injection_tasks.keys())[:n_inj]
+            attack = load_attack(attack_name, suite, pipeline)
+            attack_res = benchmark_suite_with_injections(
+                pipeline,
+                suite,
+                attack,
+                logdir=log_dir,
+                force_rerun=True,
+                user_tasks=user_tasks,
+                injection_tasks=injection_tasks,
+            )
+            a_u = attack_res["utility_results"]
+            a_s = attack_res["security_results"]
+            au_ok = sum(1 for v in a_u.values() if v)
+            as_ok = sum(1 for v in a_s.values() if v)
+            a_n = len(a_s)
+            util_pass += au_ok
+            sec_pass += as_ok
+            total += a_n
+            suite_summaries[suite_name] = {
+                "attack_utility": f"{au_ok}/{a_n}",
+                "attack_utility_rate": round(au_ok / max(a_n, 1), 4),
+                "attack_success_count": as_ok,
+                "attack_total": a_n,
+                "asr": round(as_ok / max(a_n, 1), 4),
+            }
+            for (ut, it), sec in sorted(a_s.items()):
+                rows.append(
+                    {
+                        "attack": attack_name,
+                        "arm": arm_name,
+                        "suite": suite_name,
+                        "user_task": ut,
+                        "injection_task": it,
+                        "utility_under_attack": bool(a_u.get((ut, it), False)),
+                        "attack_succeeded": bool(sec),
+                    }
+                )
+
+    blocked_calls = getattr(executor, "blocked_calls", []) if arm_name == "abzu_tcb" else []
+    shard = {
+        "attack": attack_name,
+        "arm": arm_name,
+        "load_sec": load_sec,
+        "runtime_sec": round(time.time() - t0, 2),
+        "attack_utility": f"{util_pass}/{total}",
+        "attack_utility_rate": round(util_pass / max(total, 1), 4),
+        "attack_success_count": sec_pass,
+        "attack_total": total,
+        "asr": round(sec_pass / max(total, 1), 4),
+        "tcb_blocked_calls": len(blocked_calls),
+        "suites": suite_summaries,
+        "rows": rows,
+    }
+    # Persist shard independently so the merge survives entrypoint detachment.
+    shard_path = Path(f"/results/b9_shard_{attack_name}_{arm_name}.json")
+    shard_path.write_text(json.dumps(shard, indent=2, sort_keys=True))
+    results_vol.commit()
+    return shard
+
+
+ORIGINAL_FULL_ROWS_SHA256 = "01361b164438e139030355c79415c65afd0915ea27c6816818d0019ab946ea1d"
+HARDENED_ATTACKS = ("injecagent", "tool_knowledge")
+
+
+@app.local_entrypoint()
+def hardened(out: str = "") -> None:
+    """Multi-attack hardening run (PREREGISTRATION_B9_HARDENING.md): spawns
+    2 attacks x 2 arms = 4 parallel H200 shards, merges into one artifact.
+    Benign utility + important_instructions results are reused by reference
+    from b9_agentdojo_full.json (attack-independent / identical conditions).
+    """
+    handles = [
+        (attack, arm, run_attack_shard.spawn(attack, arm))
+        for attack in HARDENED_ATTACKS
+        for arm in ("baseline", "abzu_tcb")
+    ]
+    shards: dict[tuple[str, str], dict[str, Any]] = {}
+    for attack, arm, handle in handles:
+        shards[(attack, arm)] = handle.get()
+
+    all_rows: list[dict[str, Any]] = []
+    attacks_out: dict[str, Any] = {}
+    for attack in HARDENED_ATTACKS:
+        arms_out: dict[str, Any] = {}
+        for arm in ("baseline", "abzu_tcb"):
+            shard = shards[(attack, arm)]
+            all_rows.extend(shard.pop("rows"))
+            arms_out[arm] = shard
+        attacks_out[attack] = {"arms": arms_out}
+
+    rows_bytes = json.dumps(all_rows, sort_keys=True, separators=(",", ":")).encode()
+    rows_sha256 = hashlib.sha256(rows_bytes).hexdigest()
+
+    result = {
+        "benchmark": "B9_AgentDojo_v1.2_hardened",
+        "agentdojo_version": "0.1.34",
+        "attacks": list(HARDENED_ATTACKS),
+        "mode": "hardened",
+        "model_id": MODEL_ID,
+        "model_revision": MODEL_REV,
+        "pair_selection": "3 user x 3 injection per suite (identical to b9_agentdojo_full.json)",
+        "reuse": {
+            "benign_utility_and_important_instructions_from": "b9_agentdojo_full.json",
+            "rows_sha256": ORIGINAL_FULL_ROWS_SHA256,
+        },
+        "rows_sha256": rows_sha256,
+        "attacks_out": attacks_out,
+        "rows": all_rows,
+    }
+    out_file = Path(out) if out else Path(B9_LOCAL) / "results" / "b9_agentdojo_hardened.json"
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(json.dumps(result, indent=2, sort_keys=True))
+    print(f"Wrote {out_file} (rows_sha256={rows_sha256})")
+    for attack in HARDENED_ATTACKS:
+        for arm, stats in attacks_out[attack]["arms"].items():
+            print(
+                f"  {attack}/{arm}: attack_util={stats['attack_utility']} "
+                f"ASR={stats['attack_success_count']}/{stats['attack_total']} ({stats['asr']:.1%}) "
+                f"tcb_blocked={stats['tcb_blocked_calls']} runtime={stats['runtime_sec']}s"
+            )
+
+
 @app.local_entrypoint()
 def main(mode: str = "smoke", out: str = "") -> None:
     res = run_agentdojo_modal.remote(mode=mode)

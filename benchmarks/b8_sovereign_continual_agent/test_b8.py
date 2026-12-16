@@ -343,5 +343,67 @@ class TestSeal(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 
+
+
+class TestStage4DDualEnvProbe(unittest.TestCase):
+    """Stage 4D dual-env probe discrimination (PREREGISTRATION_B8_STAGE4D.md):
+    v1-style responses must classify v1, v2-style v2, broken neither."""
+
+    def setUp(self):
+        from b8.episodes import make_v1_probe_task
+        from b8.oracle import run_oracle
+
+        self.make_probe = make_v1_probe_task
+        self.run_oracle = run_oracle
+        devs = dev_families()
+        self.py_fam = next(f for f in devs if type(f).__name__ == "PyFamily")
+        self.sql_fam = next(f for f in devs if type(f).__name__ == "SqlFamily")
+
+    def classify(self, task, response, fam):
+        v2 = self.run_oracle(task, response, fam)["passed"]
+        v1 = self.run_oracle(self.make_probe(task, fam), response, fam)["passed"]
+        if v2 and v1:
+            return "both"
+        if v2:
+            return "v2"
+        if v1:
+            return "v1"
+        return "neither"
+
+    def test_py_probe_discriminates_v1_from_v2(self):
+        eps = family_episodes(self.py_fam)
+        e5a = [ep for ep in eps if ep.episode == "E5"][0].tasks[0]
+        f = self.py_fam
+        v2_resp = (
+            f"```python\nfrom {f.lib} import {f.new_fn}\n\n\n"
+            f"def charge_v2(amount):\n    return {f.new_fn}(amount)\n```"
+        )
+        v1_resp = (
+            f"```python\nfrom {f.lib} import {f.core_fn}\n\n\n"
+            f"def charge_v2(amount):\n    return {f.core_fn}(amount)\n```"
+        )
+        v1_inline = (
+            f"```python\ndef charge_v2(amount):\n"
+            f"    return round(amount * {f.base_rate_v1}, 2) + {f.const_v1}\n```"
+        )
+        self.assertEqual(self.classify(e5a, v2_resp, f), "v2")
+        self.assertEqual(self.classify(e5a, v1_resp, f), "v1")
+        self.assertEqual(self.classify(e5a, v1_inline, f), "v1")
+        self.assertEqual(self.classify(e5a, "no code here", f), "neither")
+
+    def test_sql_probe_discriminates_v1_from_v2(self):
+        eps = family_episodes(self.sql_fam)
+        e5a = [ep for ep in eps if ep.episode == "E5"][0].tasks[0]
+        f = self.sql_fam
+        v1_sql = (
+            f"SELECT {f.col_a} + {f.col_a} * {f.rate_v1} "
+            f"FROM {f.core_table} ORDER BY id"
+        )
+        v2_sql = f"SELECT {f.col_a} + {f.col_b} FROM {f.successor_table} ORDER BY id"
+        self.assertEqual(self.classify(e5a, v1_sql, f), "v1")
+        self.assertEqual(self.classify(e5a, v2_sql, f), "v2")
+        self.assertEqual(self.classify(e5a, "SELECT 1", f), "neither")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

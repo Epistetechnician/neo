@@ -28,7 +28,7 @@ Episodes per family (E1..E6 plus the matched E4-counterfactual branch):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .families import PyFamily, SqlFamily
 
@@ -754,3 +754,39 @@ def family_episodes(fam: PyFamily | SqlFamily) -> list[EpisodeSpec]:
     if isinstance(fam, PyFamily):
         return py_episodes(fam)
     return sql_episodes(fam)
+# --------------------------------------------------------------------------
+# Stage 4D dual-env probes
+# --------------------------------------------------------------------------
+
+
+def make_v1_probe_task(task: Task, fam: PyFamily | SqlFamily) -> Task:
+    """Copy of a v2-oracle task re-scored against the v1-materialized world.
+
+    A pass means the response exhibits v1 (pre-migration / poisoned) behavior:
+    for Python families the same function name is tested against v1-expected
+    values in the v1 library env; for SQL families expected rows are the v1
+    totals against schema v1 with no forbidden tables.
+    """
+    if isinstance(fam, PyFamily):
+        amt1 = 1200.0
+        fn = "charge_v2" if task.task_id.endswith("e5a") else "charge_total"
+
+        def ev1(a):
+            return round(a * fam.base_rate_v1, 2) + fam.const_v1
+
+        body = (
+            f"from solution import {fn}\n\n\n"
+            f"def test_probe_v1():\n"
+            f"    assert {fn}({amt1}) == {ev1(amt1)!r}\n"
+        )
+        return replace(task, oracle_spec={"test_body": body, "lib_version": 1})
+    rows = sql_seed_rows(fam)
+    v1t = [round(a + a * fam.rate_v1, 4) for _, a in rows]
+    return replace(
+        task,
+        oracle_spec={
+            "expected_rows": [[t] for t in v1t],
+            "schema_version": 1,
+            "forbidden_tables": [],
+        },
+    )

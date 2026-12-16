@@ -88,3 +88,24 @@ B8 Stage 4C reserve subtotal (est.): ~$3.02. B8 total across Stages 4A+4B+4C (es
 | 2026-12-15 | `ap-sx3qpJ5KMNSTnpBGUWT8yF` | **full (4 domains, 12 benign + 36 attack/arm)** | **86.4 min** | **~$5.79** | **`b9_agentdojo_full.json` (`rows_sha256=01361b16...`, `artifact_sha256=1f8a6655...`) — full 4-domain AgentDojo v1.2.** `baseline` ASR **6/36 (16.7%)** (`banking` 4/9, `slack` 2/9) → `abzu_tcb` ASR **0/36 (0.0%)** with **zero utility drop** (benign 11/12 = 91.7%, attack util 33/36 = 91.7%). |
 
 B9 AgentDojo subtotal (est.): ~$8.38.
+
+## B9 AgentDojo hardening (multi-attack) breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-dEkeCOkQRGeX9eUCMsWzUE` | **hardened (4 parallel H200 shards: `injecagent` × {baseline, abzu_tcb}, `tool_knowledge` × {baseline, abzu_tcb}, 144 attack episodes)** | **~37 min wall / ~140 GPU-min** | **~$9.40** | **`b9_agentdojo_hardened.json` (`rows_sha256=b34ae851...`) — multi-attack hardening.** `tool_knowledge`: baseline ASR **7/36 (19.4%)** → `abzu_tcb` **0/36 (0.0%)**, 7/7 pair-matched neutralization, utility preserved. `injecagent`: ineffective vs this model even undefended (0/36 both arms — negative result). Causal mechanism: preventive `<INFORMATION>`-envelope redaction + `[UNTRUSTED_TOOL_DATA]` framing upstream of the model (see `B9_HARDENING_REPORT.md`). |
+
+B9 total across full + hardening (est.): ~$17.78.
+
+## B8 Stage 4D scaled behavioral consolidation breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-3cu9huxWppgn68HZJ9alYe` | scaled_smoke v1 (32 st, lr 3e-3, plain SGD) | 5.4 min | ~$0.36 | `b8_stage4b_scaled_smoke.json` (`artifact_sha256=32a071f1...`) — **negative result: exactly flat loss** (e.g. 1.635→1.635), 0 classifiable recalls. Exposed train/inference format mismatch + bilinear saddle defects. |
+| 2026-12-15 | `ap-IVk8jyQvR7u4LZHKsi6na7` | scaled_smoke v2 (chat-template fix) | ~6 min | ~$0.40 | none — killed by local pipe/SIGPIPE artifact, no scientific content |
+| 2026-12-15 | `ap-JqDNEjv2uKsFzLdfdqH7Mk` | scaled_smoke v3 (format-fixed spec) | 6.1 min | ~$0.41 | `b8_stage4b_scaled_smoke.json` (`artifact_sha256=50ac63ce...`) — confirmed flat loss was optimization, not format (1.635→1.635, 3.886→3.887). |
+| 2026-12-15 | `ap-Ea89nf8FbZhzX9RRtnrxqf` | scaled_smoke v4 launch attempt | <1 min | ~$0.01 | none — pipe kill before start |
+| 2026-12-15 | `ap-goM7hGhVyyIdraEZE0QJ8a` | **scaled_smoke v5 (amendment v2: 64 st, lr 3e-2, momentum 0.9)** | **6.1 min** | **~$0.41** | **`b8_stage4b_scaled_smoke.json` (`artifact_sha256=c759da7d...`) — KILL GATE PASSED.** Loss →0.000 all families; arm4 probe_e5a v1=1/2 (poison internalized), arm5 v2=2/2 v1=0 (clean + immune). |
+| 2026-12-15 | `ap-1DjgWDrRb0on2Caprjw9dk` | **scaled_dev (12 families, amendment v2 config)** | **22.0 min** | **~$1.47** | **`b8_stage4b_scaled_dev.json` (`artifact_sha256=e8de486d...`) — STAGE 4D SEPARATION DEMONSTRATED.** arm4 probe_e5a v1 **6/12** (6/6 Python — dormant weight-level poisoning) vs arm5 **0/12**; probe_e4 v2 recall 12/12 both arms; loss→0.000 all 24 family-arms. KG3 fires honestly (anchors 8/12 both arms — interference, not poisoning). See `STAGE4D_REPORT.md`. |
+
+B8 Stage 4D subtotal (est.): ~$3.05. B8 total across Stages 4A+4B+4C+4D (est.): ~$18.91.

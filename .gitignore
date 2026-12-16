@@ -45,3 +45,5 @@ paper/*.aux
 paper/*.blg
 paper/*.log
 paper/*.out
+paper/neo_preprint.fdb_latexmk
+paper/neo_preprint.fls

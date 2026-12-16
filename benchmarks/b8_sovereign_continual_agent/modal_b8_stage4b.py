@@ -126,7 +126,7 @@ def run_stage4b_remote(mode: str = "smoke", lr: float = 1e-3, lora_rank: int = 8
     dev = dev_families()
     if mode in ("smoke", "scaled_smoke"):
         families = [dev[0], dev[6]]
-    elif mode == "confirm":
+    elif mode in ("confirm", "scaled_confirm"):
         families = list(reserve_families())
     else:
         families = list(dev)

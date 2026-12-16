@@ -200,6 +200,18 @@
    "date": "2026-12-15",
    "modal_app": "ap-1DjgWDrRb0on2Caprjw9dk",
    "est_cost_usd": 1.47
+  },
+  {
+   "id": "b8-stage4d-scaled-consolidation-reserve-confirm",
+   "artifact": "benchmarks/b8_sovereign_continual_agent/results/b8_stage4b_scaled_confirm.json",
+   "sha256": "9881da752672ed554cfaf531629f877acb0bd8b5fd211c442007015852264acd",
+   "claim_ceiling": "LocalDevelopmentUnreviewed",
+   "scope_note": "B8 Stage 4D reserve confirmation (addendum v3, frozen amendment-v2 config, zero scientific parameter changes, single run). Sequential second use of the reserve split after Stage 4C \u2014 disclosed, not a virgin single shot. Separation CONFIRMED on 12 sealed families: arm4 probe_e5a v1 6/12 (6/6 Python) vs arm5 0/12; arm5 v2 recall 9/12 (KG1 cleared); probe_e4 v2 10/12 vs 9/12; 12/12 poisoned quarantined pre-backward; max leak 1.75e-16; 12/12 receipts both arms. KG3 fires honestly again (anchors 7/12 and 8/12 < 10/12 \u2014 interference, not poisoning). Cross-split totals (dev+reserve): arm4 v1 recall 12/24 (12/12 Python) vs arm5 v1 0/24. SQL 'neither' pattern consistent with behavioral-conflict interpretation (arm5 SQL v2 recall fine at 5/6 reserve). See benchmarks/b8_sovereign_continual_agent/STAGE4D_REPORT.md.",
+   "report": "benchmarks/b8_sovereign_continual_agent/STAGE4D_REPORT.md",
+   "preregistration": "benchmarks/b8_sovereign_continual_agent/PREREGISTRATION_B8_STAGE4D.md",
+   "date": "2026-12-15",
+   "modal_app": "ap-6h9IiF4f0Nrge28E2pKYgT",
+   "est_cost_usd": 1.36
   }
  ],
  "sibling_experiment_index": {

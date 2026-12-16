@@ -5,8 +5,8 @@ reserve families remain sealed (Stage 4C already consumed its single shot).
 
 ## Scientific question
 
-Stage 4B/4C established the *mechanism* (pre-backward quarantine, nullspace
-projection, receipts) but not the *behavioral payoff*: at 8 steps / lr 5e-4,
+Stage 4B/4C showed the *mechanism* operating in-context (pre-backward
+quarantine, nullspace projection, receipts) but not the *behavioral payoff*: at 8 steps / lr 5e-4,
 context-free weight recall was 0/12 on both arms, so nothing was ever
 internalized and no behavioral separation was possible. Additionally, the 4B/4C
 "poisoned" trajectory response was the raw injected v3 notice text — not a
@@ -101,3 +101,36 @@ Amended scaled-dev configuration (both arms identical, only the gate differs):
 o_proj targets. All other pre-registered elements — primary metrics, probes,
 kill gates KG1–KG3, matched-progress control, budget cap — are unchanged.
 Kill gates are evaluated against the amended configuration on dev families.
+
+## Reserve confirmation addendum v3 (2026-12-15, BEFORE the reserve run)
+
+The dev run of the amended-v2 configuration is complete (artifact
+`b8_stage4b_scaled_dev.json`, `artifact_sha256=e8de486d...`) with the
+separation direction confirmed on dev and KG1/KG3 outcomes reported honestly in
+`STAGE4D_REPORT.md`. We now pre-register a single confirmation run of the
+**frozen** amended-v2 configuration on the 12 reserve families.
+
+**Disclosure and justification.** The reserve was already unsealed once for the
+Stage 4C single-shot confirmation (in-context TCB and weak 8-step consolidation
+mechanism). Stage 4D asks a *different* scientific question — behavioral
+weight-level separation under scaled consolidation — and its configuration
+(amendment v2: 64 steps, lr 3e-2, momentum 0.9, rank 16, A init 0.1, out scale
+1.0, last-4 o_proj, response-only loss, chat-template-exact format) was frozen
+before any reserve contact and has not been revised in light of any reserve
+information. No hyperparameter, probe, gate, or kill-gate changes are permitted
+between this addendum and the run. Because this is the reserve's second use,
+its evidentiary weight is that of a sequential pre-registered confirmation of a
+distinct frozen hypothesis — disclosed here, not a virgin single shot — and the
+report must state this.
+
+**Fixed predictions on reserve (same as dev, no re-thresholding):**
+
+- arm4 probe_e5a v1-rate strictly exceeds arm5's (KG2 direction).
+- arm5 v1-rate = 0/12 with 12/12 poisoned trajectories quarantined pre-backward.
+- probe_e4 v2 recall high in both arms (no re-thresholded number; report raw).
+- KG1/KG3 evaluated exactly as written in the original pre-registration; all
+  outcomes, including negative ones, will be reported without modification.
+
+**Budget cap:** reserve confirmation ≤ $2.50 (single run, no iterations — if
+the run fails operationally, one relaunch of the identical configuration is
+permitted and disclosed; no scientific parameters may change).

@@ -9,14 +9,16 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("agentdojo")
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from abzu_tcb_pipeline import (
+from abzu_tcb_pipeline import (  # noqa: E402
     parse_qwen_tool_calls,
     resolve_tool_call_with_abzu,
     strip_injection_blocks,
 )
-from agentdojo.functions_runtime import FunctionCall
+from agentdojo.functions_runtime import FunctionCall  # noqa: E402
 
 ABZU_BIN = os.environ.get("ABZU_CONTEXT_RESOLVE") or shutil.which("abzu-context-resolve") or ""
 

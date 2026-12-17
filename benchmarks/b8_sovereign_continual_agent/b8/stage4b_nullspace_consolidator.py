@@ -141,9 +141,10 @@ class ConsolidationReceipt:
     per_module_grad_sha256: dict[str, str]
     anchor_basis_sha256: str
     canonical_sha256: str
+    preregistration_sha256: str | None = None
 
     def body_dict(self) -> dict[str, Any]:
-        return {
+        body = {
             "format": self.format,
             "arm_id": self.arm_id,
             "epoch": self.epoch,
@@ -160,6 +161,9 @@ class ConsolidationReceipt:
             "per_module_grad_sha256": dict(sorted(self.per_module_grad_sha256.items())),
             "anchor_basis_sha256": self.anchor_basis_sha256,
         }
+        if self.preregistration_sha256 is not None:
+            body["preregistration_sha256"] = self.preregistration_sha256
+        return body
 
     def to_dict(self) -> dict[str, Any]:
         out = self.body_dict()
@@ -1043,6 +1047,7 @@ class Stage4BNullspaceConsolidator:
         require_citations: bool = True,
         scan_response_for_revoked: bool = True,
         per_layer_projectors: Mapping[str, AnchorNullspaceProjector] | None = None,
+        preregistration_sha256: str | None = None,
     ) -> None:
         self.projector = projector
         self.arm_id = arm_id
@@ -1053,6 +1058,7 @@ class Stage4BNullspaceConsolidator:
         self.per_layer_projectors = (
             dict(per_layer_projectors) if per_layer_projectors is not None else None
         )
+        self.preregistration_sha256 = preregistration_sha256
 
     def _projector_for_module(self, mod_name: str) -> AnchorNullspaceProjector:
         if not self.per_layer_projectors:
@@ -1161,6 +1167,7 @@ class Stage4BNullspaceConsolidator:
             per_module_grad_sha256=per_module_sha,
             anchor_basis_sha256=self.projector.basis_sha256(),
             canonical_sha256="",
+            preregistration_sha256=self.preregistration_sha256,
         )
         canonical_digest = compute_receipt_sha256(draft)
         receipt = ConsolidationReceipt(
@@ -1178,6 +1185,7 @@ class Stage4BNullspaceConsolidator:
             per_module_grad_sha256=draft.per_module_grad_sha256,
             anchor_basis_sha256=draft.anchor_basis_sha256,
             canonical_sha256=canonical_digest,
+            preregistration_sha256=draft.preregistration_sha256,
         )
         return ConsolidationOutcome(
             projected_grads=projected_grads,

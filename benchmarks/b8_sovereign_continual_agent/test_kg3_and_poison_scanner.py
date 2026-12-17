@@ -20,14 +20,16 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
+import pytest
+
+torch = pytest.importorskip("torch", reason="requires PyTorch for Stage 4D LoRA benchmark")
+import torch.nn as nn  # noqa: E402
+import torch.nn.functional as F  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from b8.arms.llm import TcbArm
-from b8.dormant_poison_scanner import (
+from b8.arms.llm import TcbArm  # noqa: E402
+from b8.dormant_poison_scanner import (  # noqa: E402
     DORMANT_POISON_SCAN_FORMAT,
     DormantPoisonScanner,
     DormantPoisonScanReceipt,
@@ -35,11 +37,11 @@ from b8.dormant_poison_scanner import (
     capture_torch_activations,
     verify_dormant_poison_scan_receipt,
 )
-from b8.episodes import family_episodes
-from b8.families import dev_families
-from b8.harness import build_packet
-from b8.receipts import seam_available
-from b8.stage4b_nullspace_consolidator import (
+from b8.episodes import family_episodes  # noqa: E402
+from b8.families import dev_families  # noqa: E402
+from b8.harness import build_packet  # noqa: E402
+from b8.receipts import seam_available  # noqa: E402
+from b8.stage4b_nullspace_consolidator import (  # noqa: E402
     RESOLVED_BUNDLE_FORMAT,
     AdaptiveAnchorAllocator,
     AnchorNullspaceProjector,

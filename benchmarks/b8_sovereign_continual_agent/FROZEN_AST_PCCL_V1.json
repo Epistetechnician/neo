@@ -1,0 +1,20 @@
+{
+ "freeze_id": "FROZEN_AST_PCCL_V1",
+ "frozen_on": "2026-12-17",
+ "modules": {
+  "neo/benchmarks/b8_sovereign_continual_agent/b8/dormant_poison_scanner.py": {
+   "sha256_ast": "79995c05c32c41045b3df12ed4eae0052b36ec7cbbeaa77520bcbbf828f6497f",
+   "sha256_source": "7d89a45433ad2e3868ecb796fa732ab24067ac589447d0b529862662251effb2"
+  },
+  "patelshaan-lab/cl_stack/formal_conjectures_bridge.py": {
+   "sha256_ast": "47b3d7c6af13d8ce71939410538529355da3a0605b68a447267dc0b7f3a6bc28",
+   "sha256_source": "410bc2e0eafa2f1c349cc2826b02cf6e698616ea19a01c8cb0a657b4aac077e3"
+  },
+  "temporal-grid-safety/wiregate_v2.py": {
+   "sha256_ast": "f7cef71a7afef6f366f3b6a002f2c8ca6927470670754afd75def7e38350297e",
+   "sha256_source": "eb0f1ac67e28b07bdf38fd2d38633290b79f9bd74a69b24e41c83941b61572b5"
+  }
+ },
+ "preregistration_sha256": "2b0a3f958f86d843928fd1e1ed0553176deb12126e7af02cc9f28e941c166e6b",
+ "protocol": "Per PREREGISTRATION_PCCL_UNIFIED_V1.md section 0.2: canonical AST SHA-256 (ast.dump of parsed module, attributes excluded) and source SHA-256 frozen before any E1-E4 evaluation. No threshold or feature extractor may be modified after inspecting test-split activations; any change requires a dated versioned amendment committed prior to execution."
+}

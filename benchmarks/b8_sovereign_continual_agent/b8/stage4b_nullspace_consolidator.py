@@ -17,8 +17,9 @@ with epoch-clock NullSpace-MuLoCo continual weight updates:
   3. Canonical SHA-256 consolidation receipt (`ConsolidationReceipt`):
      Deterministic, replayable commitment over the active bundle digest,
      accepted/quarantined trajectory manifests, anchor subspace basis, and
-     projected per-module gradients — ready for `abzu` 128-bit Proven-Johnson
-     Circle STARK binding.
+     projected per-module gradients — ready for `abzu` Proven-Johnson Circle
+     STARK binding (76.1-79.6-bit PJ round-error margin, 83.6-85.3 bits
+     prospective tensor-RLC, per `abzu/paper/security_budget.py`).
 
 Arms:
   - Arm 5 (`arm5_unified`): provenance_gate_enabled=True + nullspace projection
@@ -1025,7 +1026,8 @@ class Stage4BNullspaceConsolidator:
       Quarantines forged/stale/revoked trajectories via `abzu-context-resolve`
       *before* invoking `grad_fn` or aggregating gradients, then projects every
       LoRA update into ker(Q^T) and emits a canonical SHA-256 consolidation
-      receipt ready for `abzu` 128-bit Proven-Johnson STARK binding.
+      receipt ready for `abzu` Proven-Johnson STARK binding (76.1-79.6-bit PJ
+      round-error margin per `abzu/paper/security_budget.py`).
     - Arm 4 (`arm4_continual_rag`): `provenance_gate_enabled=False`.
       Ablation arm consolidating oracle-passing trajectories without TCB
       provenance gating (still projected onto anchor nullspace Q and receipted).

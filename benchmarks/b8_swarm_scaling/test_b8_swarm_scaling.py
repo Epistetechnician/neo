@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,11 @@ from benchmarks.b8_swarm_scaling.swarm_scaling_harness import (
     run_lean_kernel_audit,
     run_sybil_invariance_benchmark,
     sign_and_verify_pqc_receipts,
+)
+
+requires_lean4 = pytest.mark.skipif(
+    shutil.which("lean") is None and shutil.which("lake") is None,
+    reason="requires local Lean 4 binary for kernel scoring",
 )
 
 
@@ -52,6 +58,7 @@ def test_b8_scaling_law_monotonicity_and_overhead_accounting(b8_report: dict) ->
     assert b8_report["hypotheses"]["H5_nullspace_preserved"] is True
 
 
+@requires_lean4
 def test_b8_byzantine_30pct_defense_vs_naive_collapse(b8_report: dict) -> None:
     """(b) Under f=0.30 adversarial/RL-misaligned agents, neo achieves 0% false promotion
     and bounded delta error while Naive Majority Swarm collapses.
@@ -99,6 +106,7 @@ def test_b8_sybil_cloning_invariance() -> None:
     assert k8.neo_clone_share_bps <= k8.neo_single_baseline_bps + 2
 
 
+@requires_lean4
 def test_b8_real_lean4_kernel_rejects_sorry_and_tampered_proposals() -> None:
     """(d) Real Lean 4.28.0 kernel verifies honest proofs and rejects sorry/tampered proposals."""
     curriculum = FormalConjectureCurriculum()

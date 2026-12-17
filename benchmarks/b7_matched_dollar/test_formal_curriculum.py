@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,11 @@ from benchmarks.b7_matched_dollar.formal_curriculum import (
     FormalConjectureCurriculum,
     score_lean4_proof,
     verify_b7_manifest_integrity,
+)
+
+requires_lean4 = pytest.mark.skipif(
+    shutil.which("lean") is None and shutil.which("lake") is None,
+    reason="requires local Lean 4 binary for kernel scoring",
 )
 
 
@@ -44,6 +50,7 @@ def test_curriculum_rejects_tampered_manifest(tmp_path: Path):
         FormalConjectureCurriculum(bad)
 
 
+@requires_lean4
 def test_curriculum_kernel_scoring_and_frontier_band_partition():
     cur = FormalConjectureCurriculum()
     cal = cur.select_items(bands=("calibration",), limit=3)

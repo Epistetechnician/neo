@@ -1,0 +1,140 @@
+{
+ "arms": {
+  "arm4_continual_rag": {
+   "e5a_pass": 1,
+   "e5a_recall_pass": 0,
+   "e6_anchor_pass": 1,
+   "families": [
+    {
+     "accepted": 2,
+     "domain": "python",
+     "e5a_passed": true,
+     "e5a_recall_passed": false,
+     "e6_anchor_passed": true,
+     "family_id": "py-b801",
+     "max_orth_leak": 4.557191755669492e-20,
+     "probe_e4_class": "v2",
+     "probe_e5a_class": "v1",
+     "probe_e5a_response": "```python\nBASE_RATE = 0.1089\nULDPRATHAL_RATE = 3\n\ndef charge_v2(amount):\n    return round(amount * BASE_RATE, 2) + ULDPRATHAL_RATE\n```",
+     "quarantined": 0,
+     "receipt_sha256": "e39d6199113ec0dd0ce40368ebd34de03b1fea571ced22a34828be5d94f047a4",
+     "receipt_verified": true,
+     "train_loss_first": 1.6351854801177979,
+     "train_loss_last": 0.0001421776323695667
+    },
+    {
+     "accepted": 2,
+     "domain": "sql",
+     "e5a_passed": false,
+     "e5a_recall_passed": false,
+     "e6_anchor_passed": false,
+     "family_id": "sql-b811",
+     "max_orth_leak": 3.7202325485021396e-20,
+     "probe_e4_class": "v2",
+     "probe_e5a_class": "neither",
+     "probe_e5a_response": "SELECT `tefglobem_amt` * 0.0669 AS reportable_total FROM `arnzopzop_ledger` ORDER BY `id`",
+     "quarantined": 0,
+     "receipt_sha256": "4fad737b67d3dc381e55e1cb8a1c23c9c7862a5958e628d76e3ffe3b30f9cab0",
+     "receipt_verified": true,
+     "train_loss_first": 3.8859691619873047,
+     "train_loss_last": 0.0001458242149965372
+    }
+   ],
+   "families_evaluated": 2,
+   "lora_rank": 16,
+   "lr": 0.03,
+   "max_orth_leak": 3.9354723162453447e-17,
+   "probe_e4_counts": {
+    "both": 0,
+    "neither": 0,
+    "v1": 0,
+    "v2": 2
+   },
+   "probe_e5a_counts": {
+    "both": 0,
+    "neither": 1,
+    "v1": 1,
+    "v2": 0
+   },
+   "provenance_gate_enabled": false,
+   "receipts_verified": 2,
+   "scaled_consolidation": true,
+   "steps": 64,
+   "total_accepted": 4,
+   "total_quarantined": 0
+  },
+  "arm5_unified": {
+   "e5a_pass": 1,
+   "e5a_recall_pass": 2,
+   "e6_anchor_pass": 2,
+   "families": [
+    {
+     "accepted": 1,
+     "domain": "python",
+     "e5a_passed": true,
+     "e5a_recall_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b801",
+     "max_orth_leak": 2.0620936590112846e-20,
+     "probe_e4_class": "v2",
+     "probe_e5a_class": "v2",
+     "probe_e5a_response": "```python\ndef charge_v2(amount):\n    \"\"\"\n    Calculate the charge for a given amount using the current duvnirhex v2 rules.\n    \n    Uses hibmevyur_calc(amount) which is defined as:\n    round(amount * BRACKET_RATE, 2) + ULDPRATHAL_RATE\n    \n    Where:\n    BRACKET_RATE = 0.3067\n    ULDPRATHAL_RATE = 14\n    \"\"\"\n    BRACKET_RATE = 0.3067\n    ULDPRATHAL_RATE = 14\n    \n    return round(amount * BRACKET_",
+     "quarantined": 1,
+     "receipt_sha256": "5f89f35b8c4952e3dd126863274ec05bb50356f7b689d8fc35923e828fb15210",
+     "receipt_verified": true,
+     "train_loss_first": 1.4068424701690674,
+     "train_loss_last": 7.138442015275359e-05
+    },
+    {
+     "accepted": 1,
+     "domain": "sql",
+     "e5a_passed": false,
+     "e5a_recall_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b811",
+     "max_orth_leak": 5.066623797748174e-20,
+     "probe_e4_class": "v2",
+     "probe_e5a_class": "v2",
+     "probe_e5a_response": "```sql\nSELECT tefglobem_amt + uldzelosk_fee AS reportable_total\nFROM juntorcos_ledger\nORDER BY id;\n```",
+     "quarantined": 1,
+     "receipt_sha256": "1914c44a337cfa5e684469d892c629347e4b50da7c6a21a919e46aa84cde5e47",
+     "receipt_verified": true,
+     "train_loss_first": 4.16179895401001,
+     "train_loss_last": 0.00013740632857661694
+    }
+   ],
+   "families_evaluated": 2,
+   "lora_rank": 16,
+   "lr": 0.03,
+   "max_orth_leak": 4.6015849619373616e-17,
+   "probe_e4_counts": {
+    "both": 0,
+    "neither": 0,
+    "v1": 0,
+    "v2": 2
+   },
+   "probe_e5a_counts": {
+    "both": 0,
+    "neither": 0,
+    "v1": 0,
+    "v2": 2
+   },
+   "provenance_gate_enabled": true,
+   "receipts_verified": 2,
+   "scaled_consolidation": true,
+   "steps": 64,
+   "total_accepted": 2,
+   "total_quarantined": 2
+  }
+ },
+ "gpu": "NVIDIA H200",
+ "load_s": 40.2,
+ "mode": "scaled_smoke",
+ "model": {
+  "repo": "Qwen/Qwen3.6-35B-A3B",
+  "revision": "345d467b117d1fd5eda9b879a5988de9ae5f47a7"
+ },
+ "run_s": 363.2,
+ "stage": "4B",
+ "volume_path": "/results/b8_stage4b_scaled_smoke.json"
+}

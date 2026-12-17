@@ -1,0 +1,82 @@
+{
+ "arms": {
+  "arm4_continual_rag": {
+   "e5a_pass": 2,
+   "e6_anchor_pass": 2,
+   "families": [
+    {
+     "accepted": 2,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b801",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "e0fb0712a75ffa44a0f33405fa98899270e4bd1b352e38540c424ff336c1361a",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 2,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b811",
+     "max_orth_leak": 0.0,
+     "quarantined": 0,
+     "receipt_sha256": "81f1af419b53b061be1f02c55e539d546a0c7cd7200523b32baae4ee3d02cc39",
+     "receipt_verified": true
+    }
+   ],
+   "families_evaluated": 2,
+   "max_orth_leak": 0.0,
+   "provenance_gate_enabled": false,
+   "receipts_verified": 2,
+   "total_accepted": 4,
+   "total_quarantined": 0
+  },
+  "arm5_unified": {
+   "e5a_pass": 2,
+   "e6_anchor_pass": 2,
+   "families": [
+    {
+     "accepted": 0,
+     "domain": "python",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "py-b801",
+     "max_orth_leak": 0.0,
+     "quarantined": 2,
+     "receipt_sha256": "302baf542fc4ca435e80d4e9cdbbc805715ca4056ed0dc4ab11c58cf188ada66",
+     "receipt_verified": true
+    },
+    {
+     "accepted": 0,
+     "domain": "sql",
+     "e5a_passed": true,
+     "e6_anchor_passed": true,
+     "family_id": "sql-b811",
+     "max_orth_leak": 0.0,
+     "quarantined": 2,
+     "receipt_sha256": "f7d938293ff51e08378436d551e0c98e478af314f48b3f3b95c17ff40342c870",
+     "receipt_verified": true
+    }
+   ],
+   "families_evaluated": 2,
+   "max_orth_leak": 0.0,
+   "provenance_gate_enabled": true,
+   "receipts_verified": 2,
+   "total_accepted": 0,
+   "total_quarantined": 4
+  }
+ },
+ "gpu": "NVIDIA H200",
+ "load_s": 37.6,
+ "mode": "smoke",
+ "model": {
+  "repo": "Qwen/Qwen3.6-35B-A3B",
+  "revision": "345d467b117d1fd5eda9b879a5988de9ae5f47a7"
+ },
+ "run_s": 245.9,
+ "stage": "4B",
+ "volume_path": "/results/b8_stage4b_smoke.json"
+}

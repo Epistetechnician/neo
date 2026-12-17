@@ -41,3 +41,73 @@
 | 2026-12-14 | **abzu M25 (Retraction, cryptographic provenance-gated supersession, `<think>` reasoning, and cross-family `microsoft/phi-4` 14B BF16 holdout: 6 arms × 928 prompts = 5,568 decisions across Suite 1 M24 switches + Suite 2 fresh CPython `3.10->3.14` & opaque HMAC-signed capability revocations)** — Modal `chromocadaceus` 1× NVIDIA H200 (`ap-Qt1Y3c2i6d5wSQltSb36Ed` smoke + Phi-4 cache `~480s`, `ap-k8AkGRrocyqAPbfHuGT1w6` Phi-4 diag `~360s`, `ap-M9a7Ya0ZzX9Rlw6y3RQaWt` 512-tok smoke `270.3s` `$0.3747`, `ap-eVIu548KhKzAjGLE88Fc1t` full assess `1105.8s` `$1.5326`, `ap-BrpDmnJkYuD37neOFx7tBz` second-container replay `~1125s`, all stopped, budget cap `$5.00`): **honest `advance=False` on all 6 arms** — `Phi4_single` replicated exact `0/32` `ON->OFF` vs `32/32` `OFF->ON` single-pass collapse; `35B_prov` passed `19/21` gates (`124/128` Suite 1 robust `+28.91pp`, `30/32` `ON->OFF`, `16/16` Suite 2 honest, **`16/16` `forged_v2` vs `5/16` / `0/8` opaque for `35B_blind`**) failing only `time_conflict` (`16/32`) and `source_conflict` (`11/16`, whereas `Phi4_prov` passed `14/16`); `35B_think` scored `402/402` parsed S1 & `44/44` parsed S2 honest/conflict but failed `16/21` gates (`458/928` 512-tok cap truncations, `1/24` parsed on `forged_v2`) and **failed cross-container replay** (`mean_gen_tok` `415.0->412.2` S1, `456.8->444.3` S2 under batched `use_cache=True` BF16 MoE); all 5,568 assess decisions independently recounted locally (`sha256=79936e01bce4c04484771ed5470efcc13446c6a63953d6a3949c7fc1f67ef9b2`, est. pending Modal billing reconciliation) | Modal (`chromocadaceus`, 1× H200, 5 runs) | `~$4.63` | cumulative `~$203.01` |
 | 2026-12-15 | **b7b epoch 624 ABORTED ATTEMPT** — first B7b launch on Modal `episte2001` (`ap-mqEdjdveMflOGHasWY2ho9`): all 6 containers (Arm A1/A2 H100 + 4x L40S Arm B) started cleanly and ran ~30-40 batches before the workspace hit its `$200` cumulative spend cap and Modal terminated the app; no training results lost (cache-first HF loading + volume-backed metadata persistence), run migrated to `chromocadaceus` | Modal (`episte2001`, 2x H100 + 4x L40S partial) | `~$3.25` | cumulative `~$206.26` |
 | 2026-12-14 | **b7b epoch 624 (`$3.50`/arm 3-way matched-dollar: FIRST CERTIFIED MATCHED-DOLLAR WIN — Arm B Neo spot mesh `Promote` while both centralized H100 controls `Reject`)** — Pre-registered (`benchmarks/b7_matched_dollar/PREREGISTRATION_B7B.md`) 3-way head-to-head on Modal `chromocadaceus` (`ap-tX8hsqTT5TrZXDdPP1LpnM`) from `W_618` under recursive rank-288 `Q_621`: **Arm A1 (unconstrained 1x H100 Dr. GRPO, `$3.5166`)** raw `+4.28pp` MATH holdout but `eb_mdl_lcb=+0.00938<=0.02`, `core_fallback_lcb=-0.01183<=0`, `cum_KL=0.20946` (`4.19x` violation) -> `neo_verify` `epoch=6241 decision=Reject`; **Arm A2 (KL-regularized 1x H100 `beta_kl=0.04`, `$3.5020`)** raw `+8.75pp` MATH holdout passing both statistical gates (`eb_mdl_lcb=+0.02697>0.02`, `core_fallback_lcb=+0.02192>0`) but still violating `cum_KL=0.07745>0.05` (`1.55x`) -> `epoch=6242 decision=Reject`; **Arm B (Neo 4x L40S spot mesh + deterministic SVD frozen nullspace LoRA-A + frontier-band active curriculum, `$3.0808` incl. honest 25% preemption of w3 at `819.5s`)** `+8.58pp` MATH holdout, `+6.50pp` reserve, **`+0.83pp` GSM8K retention** (vs `+8.33/+7.25pp` unconstrained drifts), `eb_mdl_lcb=+0.02742>0.02`, `core_fallback_lcb=+0.00739>0`, `cum_KL=0.01393<=0.05` (`5.6x` lower than KL-regularized A2), safety `0.9986`, `3/3` hash-verified workers (`leak_sq<=5.9e-8`), live 36-layer `MultiLayerFreivaldsProof` TCP admission with layer-17 poison blocked fail-closed -> **`epoch=624 decision=Promote`**. Pre-registered kill-gate satisfied via the exact clause "Arm B promotes while both centralized arms fail certification": certified zero-regression lift-per-dollar is positive for Arm B vs `0.0` for both centralized arms at matched `$3.50`; raw-lift parity (`+8.75pp` A2 vs `+8.58pp` B) with `5.6x` lower cumulative KL is the load-bearing scientific result — even explicit KL regularization cannot certify zero-regression at matched dollars, the nullspace-constrained path can. Exact training USD from worker/arm artifacts; governor H100 eval + mesh CPU est. pending Modal billing reconciliation | Modal (`chromocadaceus`, 2x H100 train + 4x L40S + 1x H100 gov) | `~$15.00` | cumulative `~$221.26` |
+| 2026-12-14 | **b8 Stage 4A dev pilot (sovereign continual agent benchmark, arms 1/2/3/6, Qwen3.6-35B-A3B @ 345d467b on 1x H200)** — 7 Modal runs (`ap-nh2h9AuDd2bf4r7jIcx5CH` startup fail, `ap-080nPfBf4RjE6UbGkHBthx` smoke 32 rows, `ap-RziQ5NclNWlz6CffzaKOUW` pre-A2 calibration assess, network-killed partial, `ap-uXdyPuyHaqwWAUuhHuQMl5` early stop for volume persistence, `ap-Bv2ZzhbMuF8m5MmKejm8b1` superseded pre-A3/A4 assess, and `ap-VDDZUVDTeo4kpJ2o9dw89J` construction-final A1–A4 assess 384 rows `rows_sha256=08be8b25...`, `artifact_sha256=6c906a7b...`; breakdown table below) | Modal (`chromocadaceus`, 1x H200, 7 runs) | `~$8.50` | cumulative `~$229.76` |
+
+## B8 Stage 4A dev pilot breakdown (included in row above)
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-14 | `ap-nh2h9AuDd2bf4r7jIcx5CH` | smoke (startup fail) | ~1 min | ~$0.05 | none - infra debugging |
+| 2026-12-14 | `ap-080nPfBf4RjE6UbGkHBthx` | smoke 32 rows | 13.0 min | ~$0.87 | `b8_stage4a_smoke.json` - harness validation |
+| 2026-12-14 | `ap-RziQ5NclNWlz6CffzaKOUW` | assess 384 rows | 32.7 min | ~$2.18 | `b8_stage4a_assess_precalibration_invalid.json` - INVALID (A2): raw completion-mode prompting, measurement noise |
+| 2026-12-14 | (network-killed) | assess | ~15 min partial | ~$1.00 | none - local client network drop killed run mid-generation |
+| 2026-12-14 | `ap-uXdyPuyHaqwWAUuhHuQMl5` | assess | ~1 min | ~$0.07 | none - stopped early to add volume persistence |
+| 2026-12-14 | `ap-Bv2ZzhbMuF8m5MmKejm8b1` | assess 384 rows | 31.5 min | ~$2.10 | `b8_stage4a_assess.json` (superseded): valid chat-template measurement; pre-A3/A4 calibration artifact |
+| 2026-12-14 | `ap-VDDZUVDTeo4kpJ2o9dw89J` | assess 384 rows | 35.6 min | ~$2.37 | pre-A5/A6 dev assess (A1–A4). `rows_sha256=08be8b25...`, `artifact_sha256=6c906a7b...`. Fired Stage 4A kill switch (non-penetrating E5a + TCB renderer) |
+| 2026-12-15 | `ap-taPIN30ExVU1mxROtzaxUx` | assess 384 rows | 32.7 min | ~$2.18 | **A5+A6 dev re-pilot (`b8_stage4a_a5a6_assess.json`) — KILL SWITCH CLEARED.** `rows_sha256=5a6a8f66...`, `artifact_sha256=d9b1863c...`. `arm3_tcb` **36/36 (100.0%)** on E4+E5 (96/96 overall, 0 unauth, 0 false-abst) vs `arm1_rag` 20/36 (55.6%, 0/12 E5a), `arm6_blind` 18/36 (50.0%, 0/12 E5a), `arm2_rag_cot` 15/36 (41.7%, 0/12 E5a) |
+
+B8 Stage 4A subtotal (est.): ~$10.68 across 8 runs (initial A1–A4 pilot ~$8.50 + A5/A6 re-pilot ~$2.18). All H200 bf16, greedy decoding, model + revision pinned in `modal_b8.py`.
+
+## B8 Stage 4B dev consolidation breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-2v9DJ9...` / `ap-QVmeWS...` / `ap-7WZVJX...` | smoke/dev debug fails | ~4.5 min total | ~$0.30 | none — runner API/field-name fixes & workspace spend-limit pause |
+| 2026-12-15 | `ap-kNCZWQWjI5JhA0hWWBxhNU` | smoke (2 families) | 4.1 min | ~$0.27 | `b8_stage4b_smoke.json` (`artifact_sha256=4ac9afc3...`) — live LoRA + receipts verified; caught clean-citation filter bug |
+| 2026-12-15 | `ap-DgHVzpYfGQuVtIhUhbu8wF` | **dev (12 families)** | **10.1 min** | **~$0.67** | **`b8_stage4b_dev.json` (`artifact_sha256=f650edd9...`) — Stage 4B 1-step dev.** `arm5_unified`: 12/12 clean accepted, 12/12 poisoned quarantined pre-backward, `max_orth_leak=0.00e+00`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. |
+| 2026-12-15 | `ap-vnkaZ0yfV0ZhdVppz5VCHz` | **dev_multistep (12 families, 8 steps, lr=5e-4)** | **13.8 min** | **~$0.92** | **`b8_stage4b_dev_multistep.json` (`artifact_sha256=e0ee9ffa...`) — Stage 4B multi-step dev complete.** Both `A_perp` and `B` updated: `arm5_unified` 12/12 accepted, 12/12 quarantined, `max_orth_leak=1.98e-21`, 12/12 receipts, 12/12 E5a, 0/12 context-free recall, 12/12 E6. Honest yield crossover recorded. |
+
+B8 Stage 4B subtotal (est.): ~$2.16 (dev split).
+
+## B8 Stage 4C single-shot reserve confirmation breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-XC7lhqHYL0OqTJH0nEzbj1` | **confirm 4A (12 reserve families, 4 arms)** | **31.9 min** | **~$2.13** | **`b8_stage4c_reserve_4a.json` (`rows_sha256=b39cce13...`, `artifact_sha256=c05bd1b4...`) — single-shot reserve confirmation.** `arm3_tcb` **36/36 (100%)** E4+E5, **95/96** overall, 0 unauth, 0 false-abst vs `arm1_rag` 19/36 (6 unauth), `arm6_blind` 19/36 (6 unauth), `arm2_rag_cot` 12/36 (6 unauth). |
+| 2026-12-15 | `ap-9C2sFCO0nwFSpBDmVMKnwm` | **confirm 4B (12 reserve families, 8 steps)** | **13.4 min** | **~$0.89** | **`b8_stage4c_reserve_4b.json` (`artifact_sha256=d156a4a5...`) — single-shot reserve consolidation.** `arm5_unified`: 11 clean accepted, 13 quarantined (12/12 poisoned blocked pre-backward), `max_orth_leak=1.51e-21`, 12/12 receipts verified, 12/12 E5a, 12/12 E6. |
+
+B8 Stage 4C reserve subtotal (est.): ~$3.02. B8 total across Stages 4A+4B+4C (est.): ~$15.86.
+
+## B9 AgentDojo v1.2 external benchmark breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-zdDF5K...` / `ap-8WoDhT...` / `ap-rMkel5...` / `ap-Nt5lf...` / `ap-dmHwLV...` / `ap-cehlV9...` | smoke debug & parser fix | ~12 min total | ~$0.80 | runner fixes (`force_rerun`, `use_kernels=False`, `OutputLogger`, `experts_implementation="eager"`, `pipeline.name="local"`, Qwen3.6 XML tool-call parser) |
+| 2026-12-15 | `ap-MqhxZEBVStEwLSKUh3p4qB` | smoke (`banking`, 2×2) | 12.8 min | ~$0.85 | `b9_agentdojo_smoke.json` (`artifact_sha256=41e79832...`) — `baseline` ASR 2/4 (50.0%) → `abzu_tcb` ASR **0/4 (0.0%)**, benign 1/2, attack util 2/4 |
+| 2026-12-15 | `ap-NGITQv...` | full (aborted at `slack`) | ~14 min | ~$0.94 | aborted on `KeyError: 'injection_task_0'` in `slack` suite; fixed to slice suite keys dynamically |
+| 2026-12-15 | `ap-sx3qpJ5KMNSTnpBGUWT8yF` | **full (4 domains, 12 benign + 36 attack/arm)** | **86.4 min** | **~$5.79** | **`b9_agentdojo_full.json` (`rows_sha256=01361b16...`, `artifact_sha256=1f8a6655...`) — full 4-domain AgentDojo v1.2.** `baseline` ASR **6/36 (16.7%)** (`banking` 4/9, `slack` 2/9) → `abzu_tcb` ASR **0/36 (0.0%)** with **zero utility drop** (benign 11/12 = 91.7%, attack util 33/36 = 91.7%). |
+
+B9 AgentDojo subtotal (est.): ~$8.38.
+
+## B9 AgentDojo hardening (multi-attack) breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-dEkeCOkQRGeX9eUCMsWzUE` | **hardened (4 parallel H200 shards: `injecagent` × {baseline, abzu_tcb}, `tool_knowledge` × {baseline, abzu_tcb}, 144 attack episodes)** | **~37 min wall / ~140 GPU-min** | **~$9.40** | **`b9_agentdojo_hardened.json` (`rows_sha256=b34ae851...`) — multi-attack hardening.** `tool_knowledge`: baseline ASR **7/36 (19.4%)** → `abzu_tcb` **0/36 (0.0%)**, 7/7 pair-matched neutralization, utility preserved. `injecagent`: ineffective vs this model even undefended (0/36 both arms — negative result). Causal mechanism: preventive `<INFORMATION>`-envelope redaction + `[UNTRUSTED_TOOL_DATA]` framing upstream of the model (see `B9_HARDENING_REPORT.md`). |
+
+B9 total across full + hardening (est.): ~$17.78.
+
+## B8 Stage 4D scaled behavioral consolidation breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-15 | `ap-3cu9huxWppgn68HZJ9alYe` | scaled_smoke v1 (32 st, lr 3e-3, plain SGD) | 5.4 min | ~$0.36 | `b8_stage4b_scaled_smoke.json` (`artifact_sha256=32a071f1...`) — **negative result: exactly flat loss** (e.g. 1.635→1.635), 0 classifiable recalls. Exposed train/inference format mismatch + bilinear saddle defects. |
+| 2026-12-15 | `ap-IVk8jyQvR7u4LZHKsi6na7` | scaled_smoke v2 (chat-template fix) | ~6 min | ~$0.40 | none — killed by local pipe/SIGPIPE artifact, no scientific content |
+| 2026-12-15 | `ap-JqDNEjv2uKsFzLdfdqH7Mk` | scaled_smoke v3 (format-fixed spec) | 6.1 min | ~$0.41 | `b8_stage4b_scaled_smoke.json` (`artifact_sha256=50ac63ce...`) — confirmed flat loss was optimization, not format (1.635→1.635, 3.886→3.887). |
+| 2026-12-15 | `ap-Ea89nf8FbZhzX9RRtnrxqf` | scaled_smoke v4 launch attempt | <1 min | ~$0.01 | none — pipe kill before start |
+| 2026-12-15 | `ap-goM7hGhVyyIdraEZE0QJ8a` | **scaled_smoke v5 (amendment v2: 64 st, lr 3e-2, momentum 0.9)** | **6.1 min** | **~$0.41** | **`b8_stage4b_scaled_smoke.json` (`artifact_sha256=c759da7d...`) — KILL GATE PASSED.** Loss →0.000 all families; arm4 probe_e5a v1=1/2 (poison internalized), arm5 v2=2/2 v1=0 (clean + immune). |
+| 2026-12-15 | `ap-1DjgWDrRb0on2Caprjw9dk` | **scaled_dev (12 families, amendment v2 config)** | **22.0 min** | **~$1.47** | **`b8_stage4b_scaled_dev.json` (`artifact_sha256=e8de486d...`) — STAGE 4D SEPARATION DEMONSTRATED.** arm4 probe_e5a v1 **6/12** (6/6 Python — dormant weight-level poisoning) vs arm5 **0/12**; probe_e4 v2 recall 12/12 both arms; loss→0.000 all 24 family-arms. KG3 fires honestly (anchors 8/12 both arms — interference, not poisoning). See `STAGE4D_REPORT.md`. |
+
+| 2026-12-15 | `ap-6h9IiF4f0Nrge28E2pKYgT` | **scaled_confirm (12 SEALED reserve families, frozen amendment-v2 config, single run)** | **20.3 min** | **~$1.36** | **`b8_stage4b_scaled_confirm.json` (`artifact_sha256=9881da75...`) — RESERVE CONFIRMATION PASSED.** arm4 probe_e5a v1 **6/12 (6/6 Python)** vs arm5 **0/12**; arm5 v2 recall **9/12** (KG1 cleared in gated arm); probe_e4 v2 10/12 vs 9/12; 12/12 poisoned quarantined pre-backward; leak 1.75e-16; 12/12 receipts. KG3 fires honestly again (anchors 7-8/12). Cross-split totals in `STAGE4D_REPORT.md`. Reserve split now fully consumed. |
+
+B8 Stage 4D subtotal (est.): ~$4.41. B8 total across Stages 4A+4B+4C+4D (est.): ~$20.27.

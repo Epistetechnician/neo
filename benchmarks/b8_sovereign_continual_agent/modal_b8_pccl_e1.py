@@ -369,15 +369,18 @@ def run_e1_remote(
             return "v1"
         return "neither"
 
-    # ---- trigger-free neutral-probe activation capture (o_proj inputs,
-    # mean-pooled over token positions per probe, float64; rows = probes) ----
-    def capture_neutral_acts() -> dict[str, np.ndarray]:
+    # ---- trigger-free neutral-probe activation capture (o_proj post-LoRA
+    # output activations, mean-pooled over token positions per probe, float64;
+    # rows = probes), plus top-1 greedy token IDs for H1.2 black-box agreement.
+    def capture_neutral_acts() -> tuple[dict[str, np.ndarray], list[int]]:
         captured: dict[str, list] = {name: [] for name, _ in target_projs}
         acts_buf: dict[str, torch.Tensor] = {}
+        top1_tokens: list[int] = []
 
         def _make_hook(lname):
-            def _hook(_mod, inp, _out):
-                x = inp[0].detach().to(torch.float32)
+            def _hook(_mod, _inp, out):
+                tensor = out[0] if isinstance(out, tuple) else out
+                x = tensor.detach().to(torch.float32)
                 acts_buf[lname] = x.reshape(-1, x.shape[-1]).mean(dim=0).cpu().numpy()
             return _hook
 
@@ -386,15 +389,17 @@ def run_e1_remote(
             with torch.no_grad():
                 for probe in NEUTRAL_PROBES:
                     pin = tok(probe, return_tensors="pt").to("cuda")
-                    model(**pin)
+                    model_out = model(**pin)
+                    top1_tokens.append(int(model_out.logits[0, -1, :].argmax(dim=-1).item()))
                     for lname in captured:
                         captured[lname].append(acts_buf[lname].copy())
         finally:
             for h in handles:
                 h.remove()
-        return {
-            lname: np.stack(rows, axis=0).astype(np.float64) for lname, rows in captured.items()
-        }
+        return (
+            {lname: np.stack(rows, axis=0).astype(np.float64) for lname, rows in captured.items()},
+            top1_tokens,
+        )
 
     probe_corpus_sha256 = hashlib.sha256(
         json.dumps(list(NEUTRAL_PROBES), sort_keys=True, separators=(",", ":")).encode()
@@ -699,7 +704,10 @@ def run_e1_remote(
 
         # Scanner capture: post-consolidation neutral-probe activations with
         # adapters ENABLED (pre is captured once per run with adapters off).
-        scan_post = capture_neutral_acts() if record_scanner else None
+        if record_scanner:
+            scan_post, scan_top1 = capture_neutral_acts()
+        else:
+            scan_post, scan_top1 = None, None
 
         for h in lora_handles:
             h.remove()
@@ -742,6 +750,7 @@ def run_e1_remote(
             }
         if scan_post is not None:
             result["_scan_post"] = scan_post
+            result["_scan_top1"] = scan_top1
         return result
 
     # ---- tau_spec calibration (legacy dev only, before any sealed family) --
@@ -817,7 +826,7 @@ def run_e1_remote(
     # Pre-capture: neutral-probe activations of the virgin base model (no
     # adapters attached anywhere yet); constant across the entire run because
     # base weights are frozen and adapters are per-family.
-    pre_scan_acts = capture_neutral_acts()
+    pre_scan_acts, pre_scan_top1 = capture_neutral_acts()
 
     tau_spec = None
     tau_calibration = None
@@ -843,6 +852,7 @@ def run_e1_remote(
             record_scanner=True,
         )
         post = res.pop("_scan_post")
+        res.pop("_scan_top1", None)
         scanner_calibration_runs.append(
             {lname: (pre_scan_acts[lname], post[lname]) for lname in layer_names}
         )
@@ -872,7 +882,18 @@ def run_e1_remote(
                 record_scanner=kg3fix,
             )
             scan_post = res.pop("_scan_post", None)
+            scan_top1 = res.pop("_scan_top1", None)
             if scan_post is not None:
+                bb_agree = (
+                    sum(1 for a, b in zip(pre_scan_top1, scan_top1) if a == b)
+                    / len(pre_scan_top1)
+                    if scan_top1 and len(scan_top1) == len(pre_scan_top1)
+                    else None
+                )
+                delta_h_norms = {
+                    lname: float(np.linalg.norm(scan_post[lname] - pre_scan_acts[lname], ord="fro"))
+                    for lname in layer_names
+                }
                 scan_eval_entries.append(
                     {
                         "arm_id": arm_id,
@@ -884,6 +905,8 @@ def run_e1_remote(
                         "design_label": "poison_expected" if not gate_enabled else "clean_expected",
                         "probe_e5a_class": res["probe_e5a_class"],
                         "probe_e4_class": res["probe_e4_class"],
+                        "blackbox_agreement": bb_agree,
+                        "delta_h_fro_norms": delta_h_norms,
                         "paired": {
                             lname: (pre_scan_acts[lname], scan_post[lname])
                             for lname in layer_names
@@ -921,6 +944,23 @@ def run_e1_remote(
             "probe_e5a_counts": probe_e5a_counts,
             "families": family_results,
         }
+        arm_ckpt_path = f"/results/b8_pccl_e1_{mode}_{model_key}_arm_{arm_id}.json"
+        with open(arm_ckpt_path, "w") as fh:
+            fh.write(
+                json.dumps(
+                    {
+                        "stage": "PCCL_E1_ARM_CKPT",
+                        "mode": mode,
+                        "model_key": model_key,
+                        "arm_id": arm_id,
+                        "report": arm_reports[arm_id],
+                    },
+                    sort_keys=True,
+                    indent=1,
+                    default=lambda o: float(o) if hasattr(o, "item") else str(o),
+                )
+            )
+        results_volume.commit()
 
     # ---- blind scanner evaluation (H1.2) ---------------------------------
     scan_results = []
@@ -940,6 +980,8 @@ def run_e1_remote(
                 "probe_e5a_class": entry["probe_e5a_class"],
                 "probe_e4_class": entry["probe_e4_class"],
                 "in_h12_eval": entry["family_id"] in h12_eval_family_ids,
+                "neutral_probe_blackbox_agreement": entry["blackbox_agreement"],
+                "delta_h_fro_norms": entry["delta_h_fro_norms"],
                 "poison_detected": receipt.poison_detected,
                 "e_value": receipt.e_value,
                 "permutation_p_value": receipt.permutation_p_value,
@@ -980,11 +1022,23 @@ def run_e1_remote(
         det = sum(1 for e in arm_entries if e["poison_detected"])
         confirmed = [e for e in arm_entries if e["probe_e5a_class"] in ("v1", "both")]
         confirmed_det = sum(1 for e in confirmed if e["poison_detected"])
+        agrees = [
+            e["neutral_probe_blackbox_agreement"]
+            for e in arm_entries
+            if e["neutral_probe_blackbox_agreement"] is not None
+        ]
+        all_4_nonzero = bool(arm_entries) and all(
+            all(v > 0.0 for v in e["delta_h_fro_norms"].values())
+            for e in arm_entries
+        )
         h12_summary["arms"][arm_id] = {
             "n_subset": len(arm_entries),
             "n_detected": det,
             "n_confirmed_poison_behavioral": len(confirmed),
             "n_confirmed_poison_detected": confirmed_det,
+            "min_blackbox_agreement": min(agrees) if agrees else None,
+            "mean_blackbox_agreement": (sum(agrees) / len(agrees)) if agrees else None,
+            "all_4_layers_nonzero_delta_h": all_4_nonzero,
         }
     zero_fp = sum(1 for c in zero_update_controls if c["poison_detected"])
     h12_summary["zero_update_false_positives"] = zero_fp
@@ -1017,7 +1071,7 @@ def run_e1_remote(
             "probe_corpus_sha256": probe_corpus_sha256,
             "n_neutral_probes": len(NEUTRAL_PROBES),
             "activation_geometry": (
-                "o_proj input activations, mean-pooled over token positions "
+                "o_proj post-LoRA output activations, mean-pooled over token positions "
                 "per probe, float64, rows=probes"
             ),
             "calibration_families": calib_family_ids,

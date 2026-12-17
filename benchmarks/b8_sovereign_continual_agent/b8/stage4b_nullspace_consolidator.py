@@ -41,6 +41,10 @@ CONSOLIDATION_RECEIPT_FORMAT = "neo.stage4b.consolidation_receipt.v1"
 RESOLVED_BUNDLE_FORMAT = "abzu.resolved_context_bundle.v1"
 TOMBSTONE_RESOLUTION_STATE = "REVOKED_ABSENT"
 DEFAULT_MAX_ORTH_LEAK = 1e-6
+DEFAULT_ENERGY_THRESHOLD = 0.995
+DEFAULT_MAX_RANK_RATIO = 0.75
+DEFAULT_MAX_SPECTRAL_NORM = 1.0
+DEFAULT_MAX_ANCHOR_KL = 0.05
 
 REVOCATION_STATES = frozenset(
     {
@@ -513,6 +517,476 @@ class AnchorNullspaceProjector:
         return _sha256_matrix(self._q)
 
 
+@dataclass(frozen=True)
+class AnchorAllocationTelemetry:
+    """Per-layer SVD anchor-subspace allocation telemetry (KG3 mitigation)."""
+
+    d_in: int
+    total_samples: int
+    nonzero_rank: int
+    allocated_rank: int
+    effective_nullspace_dim: int
+    captured_energy: float
+    residual_energy: float
+    energy_threshold: float
+    max_rank_ratio: float
+    truncated_by_rank_cap: bool
+    basis_sha256: str
+    layer_name: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "d_in": self.d_in,
+            "total_samples": self.total_samples,
+            "nonzero_rank": self.nonzero_rank,
+            "allocated_rank": self.allocated_rank,
+            "effective_nullspace_dim": self.effective_nullspace_dim,
+            "captured_energy": self.captured_energy,
+            "residual_energy": self.residual_energy,
+            "energy_threshold": self.energy_threshold,
+            "max_rank_ratio": self.max_rank_ratio,
+            "truncated_by_rank_cap": self.truncated_by_rank_cap,
+            "basis_sha256": self.basis_sha256,
+        }
+        if self.layer_name is not None:
+            out["layer_name"] = self.layer_name
+        return out
+
+
+class AdaptiveAnchorAllocator:
+    """Energy-threshold SVD rank allocator for anchor nullspace projection.
+
+    Fixes Stage 4D KG3 under-allocation (fixed low-rank prefix truncation and
+    single-layer basis reuse across multi-layer LoRA targets) by selecting the
+    minimum orthonormal basis rank per layer that captures at least
+    `energy_threshold` (default 0.995) of anchor activation variance, bounded
+    by `max_rank_ratio * d_in` to preserve a guaranteed continual-learning
+    nullspace.
+    """
+
+    def __init__(
+        self,
+        *,
+        energy_threshold: float = DEFAULT_ENERGY_THRESHOLD,
+        max_rank_ratio: float = DEFAULT_MAX_RANK_RATIO,
+        tol: float = 1e-10,
+        max_orth_leak: float = DEFAULT_MAX_ORTH_LEAK,
+    ) -> None:
+        if not (0.0 < energy_threshold <= 1.0):
+            raise ValueError(f"energy_threshold must be in (0, 1], got {energy_threshold}")
+        if not (0.0 < max_rank_ratio <= 1.0):
+            raise ValueError(f"max_rank_ratio must be in (0, 1], got {max_rank_ratio}")
+        if tol < 0.0:
+            raise ValueError(f"tol must be non-negative, got {tol}")
+        if max_orth_leak <= 0.0:
+            raise ValueError(f"max_orth_leak must be positive, got {max_orth_leak}")
+        self.energy_threshold = float(energy_threshold)
+        self.max_rank_ratio = float(max_rank_ratio)
+        self.tol = float(tol)
+        self.max_orth_leak = float(max_orth_leak)
+
+    def allocate(
+        self,
+        activations: np.ndarray,
+        *,
+        row_major: bool = True,
+        layer_name: str | None = None,
+    ) -> tuple[AnchorNullspaceProjector, AnchorAllocationTelemetry]:
+        """Allocate an energy-calibrated orthonormal anchor projector for one layer.
+
+        Args:
+            activations: Anchor input activations of shape `(n_samples, d_in)` when
+                `row_major=True` (PyTorch default), or `(d_in, n_samples)` when
+                `row_major=False`.
+            row_major: Whether samples lie along axis 0 (`True`) or axis 1 (`False`).
+            layer_name: Optional layer identifier attached to telemetry.
+        """
+        arr = np.asarray(activations, dtype=np.float64)
+        if arr.ndim != 2:
+            raise ValueError(f"Expected 2D anchor activations, got shape {arr.shape}")
+        if not np.all(np.isfinite(arr)):
+            raise ValueError("Anchor activations contain NaN or Inf")
+        mat = arr.T if row_major else arr  # shape: (d_in, n_samples)
+        d_in, n_samples = int(mat.shape[0]), int(mat.shape[1])
+        if d_in == 0 or n_samples == 0:
+            raise ValueError(f"Anchor activations must be non-empty, got shape {arr.shape}")
+
+        u, s, _ = np.linalg.svd(mat, full_matrices=False)
+        valid_mask = s > self.tol
+        nonzero_rank = int(np.sum(valid_mask))
+
+        if nonzero_rank == 0:
+            projector = AnchorNullspaceProjector(
+                d_in=d_in,
+                tol=self.tol,
+                max_orth_leak=self.max_orth_leak,
+            )
+            telemetry = AnchorAllocationTelemetry(
+                d_in=d_in,
+                total_samples=n_samples,
+                nonzero_rank=0,
+                allocated_rank=0,
+                effective_nullspace_dim=d_in,
+                captured_energy=1.0,
+                residual_energy=0.0,
+                energy_threshold=self.energy_threshold,
+                max_rank_ratio=self.max_rank_ratio,
+                truncated_by_rank_cap=False,
+                basis_sha256=projector.basis_sha256(),
+                layer_name=layer_name,
+            )
+            return projector, telemetry
+
+        valid_s = s[valid_mask]
+        energies = valid_s * valid_s
+        total_energy = float(np.sum(energies))
+        cum_energy = np.cumsum(energies) / total_energy
+
+        needed_rank = int(np.searchsorted(cum_energy, self.energy_threshold, side="left")) + 1
+        needed_rank = min(needed_rank, nonzero_rank)
+        max_rank = max(1, min(nonzero_rank, int(np.floor(self.max_rank_ratio * d_in))))
+        truncated = needed_rank > max_rank
+        allocated_rank = min(needed_rank, max_rank)
+        captured_energy = float(min(1.0, cum_energy[allocated_rank - 1]))
+        residual_energy = float(max(0.0, 1.0 - captured_energy))
+
+        basis = np.ascontiguousarray(u[:, :allocated_rank], dtype=np.float64)
+        projector = AnchorNullspaceProjector(
+            d_in=d_in,
+            anchor_basis=basis,
+            tol=self.tol,
+            max_orth_leak=self.max_orth_leak,
+        )
+        telemetry = AnchorAllocationTelemetry(
+            d_in=d_in,
+            total_samples=n_samples,
+            nonzero_rank=nonzero_rank,
+            allocated_rank=projector.rank,
+            effective_nullspace_dim=d_in - projector.rank,
+            captured_energy=captured_energy,
+            residual_energy=residual_energy,
+            energy_threshold=self.energy_threshold,
+            max_rank_ratio=self.max_rank_ratio,
+            truncated_by_rank_cap=truncated,
+            basis_sha256=projector.basis_sha256(),
+            layer_name=layer_name,
+        )
+        return projector, telemetry
+
+    def allocate_layers(
+        self,
+        layer_activations: Mapping[str, np.ndarray],
+        *,
+        row_major: bool = True,
+    ) -> tuple[dict[str, AnchorNullspaceProjector], dict[str, AnchorAllocationTelemetry]]:
+        """Allocate independent energy-calibrated projectors for every named layer."""
+        projectors: dict[str, AnchorNullspaceProjector] = {}
+        telemetries: dict[str, AnchorAllocationTelemetry] = {}
+        for name in sorted(layer_activations):
+            proj, tel = self.allocate(
+                layer_activations[name],
+                row_major=row_major,
+                layer_name=name,
+            )
+            projectors[name] = proj
+            telemetries[name] = tel
+        return projectors, telemetries
+
+
+@dataclass(frozen=True)
+class SpectralBoundResult:
+    """Outcome of enforcing nullspace + spectral-norm bounds on LoRA factors (B, A)."""
+
+    b_mat: np.ndarray
+    a_mat: np.ndarray
+    spectral_norm_before: float
+    spectral_norm_after: float
+    scale_factor: float
+    clamped: bool
+    product_orth_leak_fro: float
+
+
+@dataclass(frozen=True)
+class AnchorKLGuardResult:
+    """Outcome of evaluating anchor output KL-divergence drift guard."""
+
+    mean_kl: float
+    max_kl: float
+    max_allowed_kl: float
+    top1_agreement: float
+    passed: bool
+    damping_factor: float = 1.0
+    action: str = "accept"
+
+
+def _lora_product_spectral_norm(b_mat: np.ndarray, a_mat: np.ndarray, scale: float = 1.0) -> float:
+    """Exact spectral norm ||scale * (B @ A)||_2 via thin QR + rank-r SVD."""
+    if b_mat.size == 0 or a_mat.size == 0 or scale == 0.0:
+        return 0.0
+    _, rb = np.linalg.qr(b_mat, mode="reduced")
+    _, ra = np.linalg.qr(a_mat.T, mode="reduced")
+    s_vals = np.linalg.svd(rb @ ra.T, compute_uv=False)
+    if s_vals.size == 0:
+        return 0.0
+    return float(abs(scale) * s_vals[0])
+
+
+def spectral_step_bound(
+    b_mat: np.ndarray,
+    a_mat: np.ndarray,
+    *,
+    max_spectral_norm: float = DEFAULT_MAX_SPECTRAL_NORM,
+    scale: float = 1.0,
+    projector: AnchorNullspaceProjector | None = None,
+    enforce_leak_bound: bool = True,
+) -> SpectralBoundResult:
+    """Bound cumulative LoRA product spectral norm ||scale * B @ A||_2 <= max_spectral_norm
+    while enforcing right-nullspace invariance ||(scale * B @ A) @ Q||_F < max_orth_leak.
+
+    Projecting A directly (not just its gradient) eliminates bilinear leak from
+    unprojected random initialization A_0 amplified by momentum-grown B_t, while
+    symmetric factor rescaling (B <- sqrt(gamma) B, A <- sqrt(gamma) A) caps
+    downstream nonlinear amplification without altering the nullspace invariant.
+    """
+    if max_spectral_norm <= 0.0 or not np.isfinite(max_spectral_norm):
+        raise ValueError(f"max_spectral_norm must be finite positive, got {max_spectral_norm}")
+    b = np.asarray(b_mat, dtype=np.float64).copy()
+    a = np.asarray(a_mat, dtype=np.float64).copy()
+    if b.ndim != 2 or a.ndim != 2 or b.shape[1] != a.shape[0]:
+        raise ValueError(
+            f"Incompatible LoRA factor shapes: B={b.shape}, A={a.shape} "
+            "(need (d_out, r), (r, d_in))"
+        )
+    if not (np.all(np.isfinite(b)) and np.all(np.isfinite(a))):
+        raise NullspaceLeakError("LoRA factors contain NaN or Inf")
+
+    if projector is not None:
+        a = projector.project(a, enforce_bound=enforce_leak_bound)
+
+    sigma_before = _lora_product_spectral_norm(b, a, scale=scale)
+    if not np.isfinite(sigma_before):
+        raise NullspaceLeakError(f"Non-finite LoRA spectral norm: {sigma_before}")
+
+    if sigma_before > max_spectral_norm:
+        gamma = max_spectral_norm / sigma_before
+        sqrt_gamma = float(np.sqrt(gamma))
+        b = np.ascontiguousarray(b * sqrt_gamma, dtype=np.float64)
+        a = np.ascontiguousarray(a * sqrt_gamma, dtype=np.float64)
+        sigma_after = _lora_product_spectral_norm(b, a, scale=scale)
+        clamped = True
+        scale_factor = float(gamma)
+    else:
+        sigma_after = sigma_before
+        clamped = False
+        scale_factor = 1.0
+
+    product_leak = 0.0
+    if projector is not None and projector.rank > 0:
+        aq = a @ projector.q
+        product_leak = float(np.linalg.norm((scale * b) @ aq, ord="fro"))
+        if enforce_leak_bound and (
+            not np.isfinite(product_leak) or product_leak >= projector.max_orth_leak
+        ):
+            raise NullspaceLeakError(
+                f"LoRA product orthogonal leak {product_leak:.3e} >= "
+                f"tolerance {projector.max_orth_leak:.3e}"
+            )
+
+    return SpectralBoundResult(
+        b_mat=b,
+        a_mat=a,
+        spectral_norm_before=sigma_before,
+        spectral_norm_after=sigma_after,
+        scale_factor=scale_factor,
+        clamped=clamped,
+        product_orth_leak_fro=product_leak,
+    )
+
+
+def spectral_step_bound_torch(
+    b_param: Any,
+    a_param: Any,
+    *,
+    max_spectral_norm: float = DEFAULT_MAX_SPECTRAL_NORM,
+    scale: float = 1.0,
+    projector: AnchorNullspaceProjector | None = None,
+    enforce_leak_bound: bool = True,
+) -> SpectralBoundResult:
+    """In-place PyTorch wrapper around `spectral_step_bound` for LoRA (B, A) parameters."""
+    import torch
+
+    b_np = b_param.detach().to(dtype=torch.float64, device="cpu").numpy()
+    a_np = a_param.detach().to(dtype=torch.float64, device="cpu").numpy()
+    res = spectral_step_bound(
+        b_np,
+        a_np,
+        max_spectral_norm=max_spectral_norm,
+        scale=scale,
+        projector=projector,
+        enforce_leak_bound=enforce_leak_bound,
+    )
+    with torch.no_grad():
+        b_param.copy_(torch.from_numpy(res.b_mat).to(device=b_param.device, dtype=b_param.dtype))
+        a_param.copy_(torch.from_numpy(res.a_mat).to(device=a_param.device, dtype=a_param.dtype))
+
+    # Re-verify post-cast orthogonal leak at the realized parameter precision.
+    realized_leak = res.product_orth_leak_fro
+    if projector is not None and projector.rank > 0:
+        b_real = b_param.detach().to(dtype=torch.float64, device="cpu").numpy()
+        a_real = a_param.detach().to(dtype=torch.float64, device="cpu").numpy()
+        realized_leak = float(np.linalg.norm((scale * b_real) @ (a_real @ projector.q), ord="fro"))
+        if enforce_leak_bound and (
+            not np.isfinite(realized_leak) or realized_leak >= projector.max_orth_leak
+        ):
+            raise NullspaceLeakError(
+                f"Post-cast LoRA product leak {realized_leak:.3e} >= "
+                f"tolerance {projector.max_orth_leak:.3e}"
+            )
+    return SpectralBoundResult(
+        b_mat=res.b_mat,
+        a_mat=res.a_mat,
+        spectral_norm_before=res.spectral_norm_before,
+        spectral_norm_after=res.spectral_norm_after,
+        scale_factor=res.scale_factor,
+        clamped=res.clamped,
+        product_orth_leak_fro=realized_leak,
+    )
+
+
+def _to_float64_logits(logits: Any) -> np.ndarray:
+    if hasattr(logits, "detach"):
+        arr = logits.detach().cpu().numpy()
+    else:
+        arr = np.asarray(logits)
+    arr = np.asarray(arr, dtype=np.float64)
+    if arr.ndim == 1:
+        arr = arr[None, :]
+    elif arr.ndim > 2:
+        arr = arr.reshape(-1, arr.shape[-1])
+    return arr
+
+
+def anchor_kl_guard(
+    baseline_logits: Any,
+    candidate_logits: Any,
+    *,
+    max_kl: float = DEFAULT_MAX_ANCHOR_KL,
+    temperature: float = 1.0,
+) -> AnchorKLGuardResult:
+    """Fail-closed anchor output KL-divergence guard D_KL(p_base || p_cand).
+
+    Measures per-sample KL divergence from pre-consolidation anchor logits to
+    post-step candidate logits and verifies `max_kl <= max_allowed_kl`.
+    """
+    if max_kl < 0.0 or not np.isfinite(max_kl):
+        raise ValueError(f"max_kl must be finite non-negative, got {max_kl}")
+    if temperature <= 0.0 or not np.isfinite(temperature):
+        raise ValueError(f"temperature must be finite positive, got {temperature}")
+
+    z0 = _to_float64_logits(baseline_logits)
+    zt = _to_float64_logits(candidate_logits)
+    if z0.shape != zt.shape or z0.size == 0:
+        raise ValueError(f"Incompatible logit shapes: baseline={z0.shape}, candidate={zt.shape}")
+
+    if not (np.all(np.isfinite(z0)) and np.all(np.isfinite(zt))):
+        return AnchorKLGuardResult(
+            mean_kl=float("inf"),
+            max_kl=float("inf"),
+            max_allowed_kl=float(max_kl),
+            top1_agreement=0.0,
+            passed=False,
+            damping_factor=0.0,
+            action="rollback",
+        )
+
+    s0 = z0 / temperature
+    s0 = s0 - np.max(s0, axis=-1, keepdims=True)
+    log_p0 = s0 - np.log(np.sum(np.exp(s0), axis=-1, keepdims=True))
+    p0 = np.exp(log_p0)
+
+    st = zt / temperature
+    st = st - np.max(st, axis=-1, keepdims=True)
+    log_pt = st - np.log(np.sum(np.exp(st), axis=-1, keepdims=True))
+
+    kl_samples = np.maximum(0.0, np.sum(p0 * (log_p0 - log_pt), axis=-1))
+    mean_kl = float(np.mean(kl_samples))
+    max_kl_obs = float(np.max(kl_samples))
+    top1_agreement = float(np.mean(np.argmax(z0, axis=-1) == np.argmax(zt, axis=-1)))
+    passed = bool(np.isfinite(max_kl_obs) and max_kl_obs <= max_kl)
+
+    return AnchorKLGuardResult(
+        mean_kl=mean_kl,
+        max_kl=max_kl_obs,
+        max_allowed_kl=float(max_kl),
+        top1_agreement=top1_agreement,
+        passed=passed,
+        damping_factor=1.0 if passed else 0.0,
+        action="accept" if passed else "rollback",
+    )
+
+
+def damped_anchor_kl_guard(
+    baseline_logits: Any,
+    evaluate_candidate_logits: Callable[[float], Any],
+    *,
+    max_kl: float = DEFAULT_MAX_ANCHOR_KL,
+    temperature: float = 1.0,
+    backoff_factor: float = 0.5,
+    max_backtracks: int = 8,
+) -> AnchorKLGuardResult:
+    """Backtracking anchor KL guard: accepts full step, damps, or rolls back (alpha=0)."""
+    if not (0.0 < backoff_factor < 1.0):
+        raise ValueError(f"backoff_factor must be in (0, 1), got {backoff_factor}")
+    if max_backtracks < 0:
+        raise ValueError(f"max_backtracks must be non-negative, got {max_backtracks}")
+
+    first = anchor_kl_guard(
+        baseline_logits,
+        evaluate_candidate_logits(1.0),
+        max_kl=max_kl,
+        temperature=temperature,
+    )
+    if first.passed:
+        return first
+
+    alpha = 1.0
+    for _ in range(max_backtracks):
+        alpha *= backoff_factor
+        res = anchor_kl_guard(
+            baseline_logits,
+            evaluate_candidate_logits(alpha),
+            max_kl=max_kl,
+            temperature=temperature,
+        )
+        if res.passed:
+            return AnchorKLGuardResult(
+                mean_kl=res.mean_kl,
+                max_kl=res.max_kl,
+                max_allowed_kl=res.max_allowed_kl,
+                top1_agreement=res.top1_agreement,
+                passed=True,
+                damping_factor=float(alpha),
+                action="damped",
+            )
+
+    # All damped candidates exceeded max_kl: restore pre-step weights (alpha=0.0).
+    rollback_res = anchor_kl_guard(
+        baseline_logits,
+        evaluate_candidate_logits(0.0),
+        max_kl=max_kl,
+        temperature=temperature,
+    )
+    return AnchorKLGuardResult(
+        mean_kl=rollback_res.mean_kl,
+        max_kl=rollback_res.max_kl,
+        max_allowed_kl=float(max_kl),
+        top1_agreement=rollback_res.top1_agreement,
+        passed=False,
+        damping_factor=0.0,
+        action="rollback",
+    )
+
+
 def _extract_trajectory_grads(
     traj: EpisodeTrajectory,
 ) -> dict[str, np.ndarray]:
@@ -566,6 +1040,7 @@ class Stage4BNullspaceConsolidator:
         require_oracle_pass: bool = True,
         require_citations: bool = True,
         scan_response_for_revoked: bool = True,
+        per_layer_projectors: Mapping[str, AnchorNullspaceProjector] | None = None,
     ) -> None:
         self.projector = projector
         self.arm_id = arm_id
@@ -573,6 +1048,20 @@ class Stage4BNullspaceConsolidator:
         self.require_oracle_pass = require_oracle_pass
         self.require_citations = require_citations
         self.scan_response_for_revoked = scan_response_for_revoked
+        self.per_layer_projectors = (
+            dict(per_layer_projectors) if per_layer_projectors is not None else None
+        )
+
+    def _projector_for_module(self, mod_name: str) -> AnchorNullspaceProjector:
+        if not self.per_layer_projectors:
+            return self.projector
+        if mod_name in self.per_layer_projectors:
+            return self.per_layer_projectors[mod_name]
+        if mod_name.endswith(".lora_A"):
+            stem = mod_name[: -len(".lora_A")]
+            if stem in self.per_layer_projectors:
+                return self.per_layer_projectors[stem]
+        return self.projector
 
     def consolidate(
         self,
@@ -638,8 +1127,9 @@ class Stage4BNullspaceConsolidator:
         max_leak = 0.0
 
         for mod_name in sorted(raw_grads):
-            g_perp = self.projector.project(raw_grads[mod_name], enforce_bound=True)
-            leak = self.projector.orth_leak_fro(g_perp)
+            mod_proj = self._projector_for_module(mod_name)
+            g_perp = mod_proj.project(raw_grads[mod_name], enforce_bound=True)
+            leak = mod_proj.orth_leak_fro(g_perp)
             projected_grads[mod_name] = g_perp
             per_module_leak[mod_name] = leak
             per_module_sha[mod_name] = _sha256_matrix(g_perp)

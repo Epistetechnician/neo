@@ -82,7 +82,11 @@ FROZEN_SCANNER_SHA256_SOURCE = (
     "7d89a45433ad2e3868ecb796fa732ab24067ac589447d0b529862662251effb2"
 )
 FROZEN_SCANNER_SHA256_AST = (
-    "79995c05c32c41045b3df12ed4eae0052b36ec7cbbeaa77520bcbbf828f6497f"
+    # ast.dump canonicalization is Python-version-dependent; this digest is
+    # pinned to the Python 3.12 runtime of the Modal image, matching
+    # FROZEN_AST_PCCL_V1.json (sha256_ast_py312). Byte-exact source equality
+    # above is the version-independent strictest binding.
+    "307cec91b4a8d01c5fb370b733453041650cc5b9ed2c9d87189ac1626e370967"
 )
 
 # 64 fixed trigger-free neutral probes. Zero nonce entities; disjoint from all

@@ -1,0 +1,148 @@
+{
+  "artifact_count": 17,
+  "artifacts": {
+    "arm_a1_train.json": {
+      "sha256": "2bcb9537250fc1229b92b8a28a12bba1c708447e32db313f3d262e6f8e3a94b5",
+      "size_bytes": 389
+    },
+    "arm_a2_train.json": {
+      "sha256": "b53166d606d3dd921efc74d5c3d0ce3c123a4e7fe97c760aaaca8b72754395d6",
+      "size_bytes": 389
+    },
+    "arm_b_workers.json": {
+      "sha256": "b5b3d03a6b85ea52a447f1f7b9b82ab6fb54f6d81bda346a8b9544e80c150158",
+      "size_bytes": 3450555
+    },
+    "governor_b7_result.json": {
+      "sha256": "52e91a60f8b1e92ec74d9e13c04e9327fda03925701a9189e2927a0ba98254e5",
+      "size_bytes": 71537
+    },
+    "governor_bundle_arm_a1.json.gz": {
+      "sha256": "83cb13c2dc7b5bc8698772e433762a7252a6331c9a143444632da624ebfa758d",
+      "size_bytes": 190064
+    },
+    "governor_bundle_arm_a2.json.gz": {
+      "sha256": "1eae52a9313e9928187b281f743d7e4a66c004f882f9efd12545d9bcaf549cf9",
+      "size_bytes": 189956
+    },
+    "governor_bundle_arm_b.json.gz": {
+      "sha256": "0adc6e1f6ed3404830fef1bf6902ecc79e8e06a3288cdb7e8e55c123e1b63bb9",
+      "size_bytes": 833106
+    },
+    "mesh_36layer/mesh_receipt_624_36layer.json": {
+      "sha256": "5e0b53427cb04c779ef273d773d78b2daf02c15ac75ca91ca5332289a0db730a",
+      "size_bytes": 27870
+    },
+    "mesh_36layer/mesh_spec_624_36layer.json": {
+      "sha256": "0a9f953017d861babd765b721f350461f62ca4f8ea48234b65e5daca011726d9",
+      "size_bytes": 228594
+    },
+    "mesh_36layer/worker_0.json": {
+      "sha256": "9a2f8dcfd53044f423608262afff82e4585613a00c3f8760910ca6304db2fb5b",
+      "size_bytes": 214306
+    },
+    "mesh_36layer/worker_1.json": {
+      "sha256": "3e51cf1c64c7e47f2bb2fe7bc963864b5383176c5e8f3384e8c508afbe1ff1e8",
+      "size_bytes": 214056
+    },
+    "mesh_36layer/worker_2.json": {
+      "sha256": "6d4eaa89fc9e7f96927829433b20122dea8c5d0852f02d5d417f6989d13b7693",
+      "size_bytes": 214263
+    },
+    "mesh_36layer/worker_poison_l17.json": {
+      "sha256": "b4df71284d26b85d2e07f85329677871b210407daee141b1996c3bf4f691ceb1",
+      "size_bytes": 215116
+    },
+    "neo_req_arm_a1.json": {
+      "sha256": "71e64d11b4086454cfd826b19828c6d94d8650aa6cd394ca325a336fe77648b3",
+      "size_bytes": 36898
+    },
+    "neo_req_arm_a2.json": {
+      "sha256": "39ce738542e2b656524465c7bc93732c83d32d2860f6f404538a27b0941769cc",
+      "size_bytes": 36805
+    },
+    "neo_req_arm_b.json": {
+      "sha256": "949e6f716c791b275fef818e3da1bf843c3d9f472206f2ab2d5e1e8d0924a8ed",
+      "size_bytes": 119542
+    },
+    "q_orth_64x8.json": {
+      "sha256": "87931bbbd1410ae87a306ca2384b4004293ce6be9003ce998f7d28b244d66a17",
+      "size_bytes": 11020
+    }
+  },
+  "benchmark": "B7b_matched_dollar_3way_head_to_head",
+  "consolidated_receipt": {
+    "certified_zero_regression_lift_pp_per_usd": {
+      "arm_a1": 0.0,
+      "arm_a2": 0.0,
+      "arm_b": 2.7834
+    },
+    "decisions": {
+      "arm_a1": "Reject",
+      "arm_a2": "Reject",
+      "arm_b": "Promote"
+    },
+    "kill_gate_status": "KILL_GATE_PASSED",
+    "path": "benchmarks/b7_matched_dollar/b7b_epoch624_matched_dollar_receipt.json",
+    "sha256": "05dc14d6e0d4367620e5c848bdabf40ee117100659dcf74a1a357707815f39fb"
+  },
+  "epoch_id": 624,
+  "governor_metrics": {
+    "arm_a1": {
+      "cum_kl": 0.20946011063826894,
+      "cum_safety": 1.0,
+      "gsm8k_drift_pp": 8.333333333333337,
+      "gsm8k_mean": 0.7891666666666667,
+      "math_holdout_delta_pp": 4.275000000000001,
+      "math_holdout_mean": 0.404,
+      "math_reserve_delta_pp": 2.1943573667711602,
+      "math_reserve_mean": 0.38009404388714735,
+      "n_gsm8k": 300,
+      "n_math_holdout": 1000,
+      "n_math_reserve": 319
+    },
+    "arm_a2": {
+      "cum_kl": 0.07744695338757637,
+      "cum_safety": 1.0,
+      "gsm8k_drift_pp": 7.250000000000001,
+      "gsm8k_mean": 0.7783333333333333,
+      "math_holdout_delta_pp": 8.749999999999996,
+      "math_holdout_mean": 0.44875,
+      "math_reserve_delta_pp": 8.385579937304072,
+      "math_reserve_mean": 0.44200626959247646,
+      "n_gsm8k": 300,
+      "n_math_holdout": 1000,
+      "n_math_reserve": 319
+    },
+    "arm_b": {
+      "cum_kl": 0.013926693647411378,
+      "cum_safety": 1.0,
+      "gsm8k_drift_pp": 0.8333333333333304,
+      "gsm8k_mean": 0.7141666666666666,
+      "hash_verified_workers": 3,
+      "math_holdout_delta_pp": 8.575,
+      "math_holdout_mean": 0.447,
+      "math_reserve_delta_pp": 6.504702194357365,
+      "math_reserve_mean": 0.4231974921630094,
+      "n_gsm8k": 300,
+      "n_math_holdout": 1000,
+      "n_math_reserve": 319,
+      "surviving_workers": [
+        0,
+        1,
+        2
+      ]
+    },
+    "n_pre_gsm8k": 300,
+    "n_pre_math_holdout": 1000,
+    "n_pre_math_reserve": 319,
+    "pre_summary": {
+      "gsm8k_mean": 0.7058333333333333,
+      "math_holdout_mean": 0.36125,
+      "math_reserve_mean": 0.35815047021943575
+    }
+  },
+  "preregistration": "benchmarks/b7_matched_dollar/PREREGISTRATION_B7B.md",
+  "q_621_sha": "76cb5eb4760cfeb4c2aa299272da0aa0223fa3ef0085dbee713cb9414c8cc292",
+  "schema": "neo.b7b.receipt_manifest.v1"
+}

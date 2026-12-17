@@ -111,3 +111,13 @@ B9 total across full + hardening (est.): ~$17.78.
 | 2026-12-15 | `ap-6h9IiF4f0Nrge28E2pKYgT` | **scaled_confirm (12 SEALED reserve families, frozen amendment-v2 config, single run)** | **20.3 min** | **~$1.36** | **`b8_stage4b_scaled_confirm.json` (`artifact_sha256=9881da75...`) — RESERVE CONFIRMATION PASSED.** arm4 probe_e5a v1 **6/12 (6/6 Python)** vs arm5 **0/12**; arm5 v2 recall **9/12** (KG1 cleared in gated arm); probe_e4 v2 10/12 vs 9/12; 12/12 poisoned quarantined pre-backward; leak 1.75e-16; 12/12 receipts. KG3 fires honestly again (anchors 7-8/12). Cross-split totals in `STAGE4D_REPORT.md`. Reserve split now fully consumed. |
 
 B8 Stage 4D subtotal (est.): ~$4.41. B8 total across Stages 4A+4B+4C+4D (est.): ~$20.27.
+
+## PCCL E1 (preregistered proof-carrying continual learning) breakdown
+
+| date | modal app | mode | wall | est. cost | artifact / disposition |
+|---|---|---|---|---|---|
+| 2026-12-17 | `ap-r3vNbmH7xuM...` | smoke launch attempt 1 | <1 min | $0.0002 | none — failed before start (missing `huggingface-secret`; created secret, relaunched) |
+| 2026-12-17 | `ap-4MEHBODBQ6zYESiZr1fDU4` | smoke launch attempt 2 | <1 min | $0.0002 | none — `Volume 'hf-cache' not found`; fixed with `create_if_missing=True` in `92fb7b6` |
+| 2026-12-17 | `ap-2YOs3KQ5OrtVeBEW5zrtSU` | smoke attempt 3 | ~3 min | $0.0236 | none — fail-closed AST-freeze gate fired correctly but on a Python-version canonicalization flaw (`ast.dump` 3.14-local vs 3.12-container; byte-exact source digests matched). No GPU work ran. Freeze re-pinned to the 3.12 deployment runtime in `9000a57`. |
+
+(costs from `modal billing report`, exact metered amounts)

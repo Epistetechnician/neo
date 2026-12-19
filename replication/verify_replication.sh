@@ -6,9 +6,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OFFLINE=0
-if [ "${1:-}" = "--offline" ]; then
-  OFFLINE=1
-fi
+WITH_EXTERNAL=0
+for arg in "$@"; do
+  case "$arg" in
+    --offline) OFFLINE=1 ;;
+    --with-external-verifiers) WITH_EXTERNAL=1 ;;
+    *)
+      echo "ERROR: unknown argument: $arg (expected --offline or --with-external-verifiers)" >&2
+      exit 2
+      ;;
+  esac
+done
 
 echo "==> [1/6] Building Rust verification binaries (neo_node, neo_verify)"
 if [ ! -x target/debug/neo_verify ]; then
@@ -429,6 +437,11 @@ if [ "$OFFLINE" -eq 1 ]; then
 else
   echo "==> [6/6] Checking live on-chain settlement evidence (read-only public Base Sepolia RPC)"
   python3 replication/check_onchain.py
+fi
+
+if [ "$WITH_EXTERNAL" -eq 1 ]; then
+  echo "==> [7/7] Running cross-repo external verifier E2E (Circle-STARK PQ-agg + Apple SEP)"
+  ./replication/verify_cross_repo_e2e.sh --require-all
 fi
 
 echo "==> REPLICATION AUDIT PASSED"

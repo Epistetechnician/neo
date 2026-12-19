@@ -142,6 +142,8 @@ pub enum PqSigAggVerifyError {
     InvalidEnvelope,
     #[error("proof transcript authentication failed")]
     TranscriptMismatch,
+    #[error("external PQ aggregation verifier failed: {0}")]
+    ExternalVerifierRejected(String),
 }
 
 /// Computes the canonical domain-separated BLAKE3 commitment over all `N` aggregated statements.
@@ -311,6 +313,91 @@ impl PqSigAggVerifier for DeterministicPqSigAggAdapter {
     }
 }
 
+#[derive(Debug, Serialize)]
+struct ExternalVerifyRequest<'a> {
+    statements: &'a [PqSigAggStatement],
+    receipt: &'a PqSigAggReceipt,
+}
+
+#[derive(Debug, Deserialize)]
+struct ExternalVerifyResponse {
+    verified: bool,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+/// External-process [`PqSigAggVerifier`] bridge (e.g., `abzu-stwo`'s `keccak_wots_neo_bridge`).
+///
+/// Enforces [`validate_receipt_policy`] inside `neo` first (fail-closed on regime downgrades,
+/// FRI floors, pinned L1/L2 roots, and statement commitments) before delegating cryptographic
+/// Circle-STARK verification to the external binary over stdin/stdout JSON, keeping zero TCB
+/// prover/verifier code duplicated inside `neo`.
+#[derive(Debug, Clone)]
+pub struct ExternalCommandPqSigAggVerifier {
+    pub command: std::path::PathBuf,
+    pub args: Vec<String>,
+}
+
+impl ExternalCommandPqSigAggVerifier {
+    #[must_use]
+    pub fn new(command: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            command: command.into(),
+            args: vec!["verify".to_string()],
+        }
+    }
+}
+
+impl PqSigAggVerifier for ExternalCommandPqSigAggVerifier {
+    fn verify_aggregated_signatures(
+        &self,
+        statements: &[PqSigAggStatement],
+        receipt: &PqSigAggReceipt,
+        policy: &PqSigAggPolicy,
+    ) -> Result<(), PqSigAggVerifyError> {
+        validate_receipt_policy(statements, receipt, policy)?;
+        let req_json = serde_json::to_vec(&ExternalVerifyRequest {
+            statements,
+            receipt,
+        })
+        .map_err(|e| PqSigAggVerifyError::ExternalVerifierRejected(format!("encode: {e}")))?;
+        let mut child = std::process::Command::new(&self.command)
+            .args(&self.args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| {
+                PqSigAggVerifyError::ExternalVerifierRejected(format!(
+                    "spawn {}: {e}",
+                    self.command.display()
+                ))
+            })?;
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            stdin.write_all(&req_json).map_err(|e| {
+                PqSigAggVerifyError::ExternalVerifierRejected(format!("stdin write: {e}"))
+            })?;
+        }
+        let output = child.wait_with_output().map_err(|e| {
+            PqSigAggVerifyError::ExternalVerifierRejected(format!("wait failed: {e}"))
+        })?;
+        let resp: ExternalVerifyResponse = serde_json::from_slice(&output.stdout).map_err(|e| {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            PqSigAggVerifyError::ExternalVerifierRejected(format!(
+                "malformed response ({e}); stderr={stderr}"
+            ))
+        })?;
+        if !output.status.success() || !resp.verified {
+            return Err(PqSigAggVerifyError::ExternalVerifierRejected(
+                resp.error
+                    .unwrap_or_else(|| format!("verifier exited with {}", output.status)),
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,6 +555,29 @@ mod tests {
         assert!(matches!(
             adapter.verify_aggregated_signatures(&statements, &bad_schema, &policy),
             Err(PqSigAggVerifyError::InvalidSchema(_))
+        ));
+    }
+
+    #[test]
+    fn external_command_verifier_enforces_local_policy_before_spawning_and_fails_closed() {
+        let (statements, receipt, policy) = fixture_full_pj_n352();
+        let verifier = ExternalCommandPqSigAggVerifier::new("/nonexistent/abzu-bridge-bin");
+
+        // Local policy failure (regime downgrade) must reject BEFORE spawning the external command.
+        let mut downgraded = receipt.clone();
+        downgraded.regime = PqSigAggSecurityRegime::Conjectured128;
+        assert_eq!(
+            verifier.verify_aggregated_signatures(&statements, &downgraded, &policy),
+            Err(PqSigAggVerifyError::RegimeDowngrade {
+                required: PqSigAggSecurityRegime::FullProvenJohnson128,
+                got: PqSigAggSecurityRegime::Conjectured128,
+            })
+        );
+
+        // Missing external verifier binary must fail closed.
+        assert!(matches!(
+            verifier.verify_aggregated_signatures(&statements, &receipt, &policy),
+            Err(PqSigAggVerifyError::ExternalVerifierRejected(_))
         ));
     }
 }

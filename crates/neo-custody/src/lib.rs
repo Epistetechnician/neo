@@ -10,10 +10,10 @@ pub use holdout_ledger::{
 };
 pub use pq::{CustodyError, CustodyProvider, PqKeypair, PqPublicIdentity};
 pub use pq_agg_verify::{
-    compute_statement_root, validate_receipt_policy, DeterministicPqSigAggAdapter, PqSigAggPolicy,
-    PqSigAggReceipt, PqSigAggSecurityRegime, PqSigAggStatement, PqSigAggVerifier,
-    PqSigAggVerifyError, DETERMINISTIC_PQ_AGG_PROOF_LEN, ML_DSA_65_SIG_BYTES, PQ_SIG_AGG_SCHEMA_V1,
-    SLH_DSA_SHA2_128F_SIG_BYTES,
+    compute_statement_root, validate_receipt_policy, DeterministicPqSigAggAdapter,
+    ExternalCommandPqSigAggVerifier, PqSigAggPolicy, PqSigAggReceipt, PqSigAggSecurityRegime,
+    PqSigAggStatement, PqSigAggVerifier, PqSigAggVerifyError, DETERMINISTIC_PQ_AGG_PROOF_LEN,
+    ML_DSA_65_SIG_BYTES, PQ_SIG_AGG_SCHEMA_V1, SLH_DSA_SHA2_128F_SIG_BYTES,
 };
 pub use zk_verify::{
     BatchEpochProofEngine, BatchEpochReceipt, DeterministicBatchEpochProofEngine,

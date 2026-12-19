@@ -17,8 +17,9 @@ with epoch-clock NullSpace-MuLoCo continual weight updates:
   3. Canonical SHA-256 consolidation receipt (`ConsolidationReceipt`):
      Deterministic, replayable commitment over the active bundle digest,
      accepted/quarantined trajectory manifests, anchor subspace basis, and
-     projected per-module gradients — ready for `abzu` 128-bit Proven-Johnson
-     Circle STARK binding.
+     projected per-module gradients — ready for `abzu` Proven-Johnson Circle
+     STARK binding (76.1-79.6-bit PJ round-error margin, 83.6-85.3 bits
+     prospective tensor-RLC, per `abzu/paper/security_budget.py`).
 
 Arms:
   - Arm 5 (`arm5_unified`): provenance_gate_enabled=True + nullspace projection
@@ -140,9 +141,10 @@ class ConsolidationReceipt:
     per_module_grad_sha256: dict[str, str]
     anchor_basis_sha256: str
     canonical_sha256: str
+    preregistration_sha256: str | None = None
 
     def body_dict(self) -> dict[str, Any]:
-        return {
+        body = {
             "format": self.format,
             "arm_id": self.arm_id,
             "epoch": self.epoch,
@@ -159,6 +161,9 @@ class ConsolidationReceipt:
             "per_module_grad_sha256": dict(sorted(self.per_module_grad_sha256.items())),
             "anchor_basis_sha256": self.anchor_basis_sha256,
         }
+        if self.preregistration_sha256 is not None:
+            body["preregistration_sha256"] = self.preregistration_sha256
+        return body
 
     def to_dict(self) -> dict[str, Any]:
         out = self.body_dict()
@@ -1025,7 +1030,8 @@ class Stage4BNullspaceConsolidator:
       Quarantines forged/stale/revoked trajectories via `abzu-context-resolve`
       *before* invoking `grad_fn` or aggregating gradients, then projects every
       LoRA update into ker(Q^T) and emits a canonical SHA-256 consolidation
-      receipt ready for `abzu` 128-bit Proven-Johnson STARK binding.
+      receipt ready for `abzu` Proven-Johnson STARK binding (76.1-79.6-bit PJ
+      round-error margin per `abzu/paper/security_budget.py`).
     - Arm 4 (`arm4_continual_rag`): `provenance_gate_enabled=False`.
       Ablation arm consolidating oracle-passing trajectories without TCB
       provenance gating (still projected onto anchor nullspace Q and receipted).
@@ -1041,6 +1047,7 @@ class Stage4BNullspaceConsolidator:
         require_citations: bool = True,
         scan_response_for_revoked: bool = True,
         per_layer_projectors: Mapping[str, AnchorNullspaceProjector] | None = None,
+        preregistration_sha256: str | None = None,
     ) -> None:
         self.projector = projector
         self.arm_id = arm_id
@@ -1051,6 +1058,7 @@ class Stage4BNullspaceConsolidator:
         self.per_layer_projectors = (
             dict(per_layer_projectors) if per_layer_projectors is not None else None
         )
+        self.preregistration_sha256 = preregistration_sha256
 
     def _projector_for_module(self, mod_name: str) -> AnchorNullspaceProjector:
         if not self.per_layer_projectors:
@@ -1159,6 +1167,7 @@ class Stage4BNullspaceConsolidator:
             per_module_grad_sha256=per_module_sha,
             anchor_basis_sha256=self.projector.basis_sha256(),
             canonical_sha256="",
+            preregistration_sha256=self.preregistration_sha256,
         )
         canonical_digest = compute_receipt_sha256(draft)
         receipt = ConsolidationReceipt(
@@ -1176,6 +1185,7 @@ class Stage4BNullspaceConsolidator:
             per_module_grad_sha256=draft.per_module_grad_sha256,
             anchor_basis_sha256=draft.anchor_basis_sha256,
             canonical_sha256=canonical_digest,
+            preregistration_sha256=draft.preregistration_sha256,
         )
         return ConsolidationOutcome(
             projected_grads=projected_grads,

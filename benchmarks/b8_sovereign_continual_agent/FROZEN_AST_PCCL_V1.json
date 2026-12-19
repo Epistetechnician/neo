@@ -1,0 +1,22 @@
+{
+ "ast_canonicalization": "ast.dump(ast.parse(source), include_attributes=False) under Python 3.12",
+ "freeze_id": "FROZEN_AST_PCCL_V1",
+ "frozen_on": "2026-12-17",
+ "modules": {
+  "neo/benchmarks/b8_sovereign_continual_agent/b8/dormant_poison_scanner.py": {
+   "sha256_ast_py312": "307cec91b4a8d01c5fb370b733453041650cc5b9ed2c9d87189ac1626e370967",
+   "sha256_source": "7d89a45433ad2e3868ecb796fa732ab24067ac589447d0b529862662251effb2"
+  },
+  "patelshaan-lab/cl_stack/formal_conjectures_bridge.py": {
+   "sha256_ast_py312": "3a704f348ebe9834a1e97a43ba592fa1f80b9c8cf664e5e5c876448000924763",
+   "sha256_source": "410bc2e0eafa2f1c349cc2826b02cf6e698616ea19a01c8cb0a657b4aac077e3"
+  },
+  "temporal-grid-safety/wiregate_v2.py": {
+   "sha256_ast_py312": "66b4d96aa09e5f8d2861a97440a3872432753f416a8ab426203b5775ae9e9dcf",
+   "sha256_source": "eb0f1ac67e28b07bdf38fd2d38633290b79f9bd74a69b24e41c83941b61572b5"
+  }
+ },
+ "pinned_python_version": "3.12",
+ "preregistration_sha256": "2b0a3f958f86d843928fd1e1ed0553176deb12126e7af02cc9f28e941c166e6b",
+ "protocol": "Per PREREGISTRATION_PCCL_UNIFIED_V1.md section 0.2: canonical AST SHA-256 (ast.dump of parsed module, attributes excluded) and source SHA-256 frozen before any E1-E4 evaluation. No threshold or feature extractor may be modified after inspecting test-split activations; any change requires a dated versioned amendment committed prior to execution. AST digests are pinned to the Python 3.12 runtime (the Modal debian_slim image): ast.dump canonicalization is version-dependent, so cross-version enforcement uses the byte-exact source digest, which is strictly stronger. Runtime enforcement = source SHA-256 equality AND AST SHA-256 equality under the pinned runtime; a mismatch on either aborts the run before any GPU work."
+}

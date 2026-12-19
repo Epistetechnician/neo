@@ -8,8 +8,9 @@ use neo_aggregator::{
     ProtectedBasisMatrix, SubmissionBundle, WorkerRegistration,
 };
 use neo_custody::{
-    CustodyProvider, HoldoutEntry, HoldoutLedger, NullSpaceProofWitness, PqKeypair,
-    PqPublicIdentity, UpdateProofEngine,
+    CustodyProvider, DeterministicPqSigAggAdapter, HoldoutEntry, HoldoutLedger,
+    NullSpaceProofWitness, PqKeypair, PqPublicIdentity, PqSigAggPolicy, PqSigAggReceipt,
+    PqSigAggStatement, PqSigAggVerifier, UpdateProofEngine,
 };
 use neo_governor::{
     compute_marginal_attribution, evaluate_promotion, AttributionConfig, CandidateEvalInput,
@@ -116,6 +117,8 @@ pub struct EpochReceiptBundle {
     pub freivalds_max_wire_sq: u32,
     #[serde(default)]
     pub freivalds_epoch_root: Digest32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq_sig_agg_receipt: Option<PqSigAggReceipt>,
     pub bundle_digest: Digest32,
     pub coordinator_sig: PqSignature,
 }
@@ -187,7 +190,33 @@ pub fn compute_bundle_digest(bundle: &EpochReceiptBundle) -> Digest32 {
         buf.extend_from_slice(&p.share_bps.to_le_bytes());
     }
     buf.extend_from_slice(&bundle.freivalds_epoch_root);
+    if let Some(agg) = &bundle.pq_sig_agg_receipt {
+        buf.push(1);
+        buf.extend_from_slice(&agg.statement_root);
+        buf.extend_from_slice(&agg.l1_pp_root);
+        buf.extend_from_slice(&agg.l2_pp_root);
+        buf.extend_from_slice(&agg.wire_bytes.to_le_bytes());
+    }
     hash_domain(b"neo.v1.epoch_receipt_bundle", &buf)
+}
+
+/// Derives the canonical ordered PQ signature aggregation statements for all admitted
+/// workers in an epoch bundle (`pk_root = worker_id`, `msg_hash = envelope_signing_digest`).
+pub fn epoch_admitted_pq_sig_statements(
+    bundle: &EpochReceiptBundle,
+) -> Result<Vec<PqSigAggStatement>, CliError> {
+    let mut out = Vec::with_capacity(bundle.admitted_count);
+    for rec in &bundle.worker_records {
+        if rec.admitted {
+            let msg_hash = envelope_signing_digest(&rec.envelope)
+                .map_err(|e| CliError::VerificationFailed(e.to_string()))?;
+            out.push(PqSigAggStatement {
+                pk_root: rec.envelope.worker_id,
+                msg_hash,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// Executes a full end-to-end Neo epoch (commit -> PQ/ZK/WireGate admission -> ClippedGossip
@@ -492,6 +521,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
         freivalds_max_leak_sq,
         freivalds_max_wire_sq,
         freivalds_epoch_root,
+        pq_sig_agg_receipt: None,
         bundle_digest: [0u8; 32],
         coordinator_sig: coord_kp
             .sign_for_tier(req.assumption_tier, b"init")
@@ -508,8 +538,24 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
 
 /// Standalone offline verifier (`neo-verify`) — verifies an `EpochReceiptBundle` with zero
 /// author runtime custody: coordinator PQ sig, bundle digest, every admitted worker's commit-reveal,
-/// PQ envelope signature, ZK nullspace proof, HoldoutLedger receipt chain, and payout bps sum.
+/// PQ envelope signature, ZK nullspace proof, HoldoutLedger receipt chain, payout bps sum, and any
+/// attached two-level recursive Keccak-WOTS PQ signature aggregation receipt.
 pub fn verify_epoch_bundle(bundle: &EpochReceiptBundle) -> Result<(), CliError> {
+    verify_epoch_bundle_with_pq_agg(
+        bundle,
+        &DeterministicPqSigAggAdapter,
+        &PqSigAggPolicy::default(),
+    )
+}
+
+/// Offline epoch bundle verifier parameterized by an external [`PqSigAggVerifier`] (e.g. an
+/// `abzu-stwo` Circle-STARK verifier) and [`PqSigAggPolicy`]. Fails closed if an attached
+/// `pq_sig_agg_receipt` is tampered, downgraded, or does not match the admitted worker envelopes.
+pub fn verify_epoch_bundle_with_pq_agg<V: PqSigAggVerifier>(
+    bundle: &EpochReceiptBundle,
+    pq_agg_verifier: &V,
+    pq_agg_policy: &PqSigAggPolicy,
+) -> Result<(), CliError> {
     if bundle.protocol_version != PROTOCOL_VERSION {
         return Err(CliError::VerificationFailed(
             "protocol version mismatch".into(),
@@ -670,6 +716,17 @@ pub fn verify_epoch_bundle(bundle: &EpochReceiptBundle) -> Result<(), CliError> 
         )));
     }
 
+    // Verify optional recursive Keccak-WOTS PQ signature aggregation receipt against the exact
+    // admitted worker envelope statements (fail-closed on tamper or regime downgrade).
+    if let Some(agg_receipt) = &bundle.pq_sig_agg_receipt {
+        let statements = epoch_admitted_pq_sig_statements(bundle)?;
+        pq_agg_verifier
+            .verify_aggregated_signatures(&statements, agg_receipt, pq_agg_policy)
+            .map_err(|e| {
+                CliError::VerificationFailed(format!("pq_sig_agg_receipt invalid: {e}"))
+            })?;
+    }
+
     Ok(())
 }
 
@@ -775,5 +832,109 @@ mod tests {
             .unwrap_or("")
             .contains("freivalds"));
         assert!(verify_epoch_bundle(&bundle).is_ok());
+    }
+
+    #[test]
+    fn epoch_bundle_with_attached_pq_sig_agg_receipt_verifies_and_fails_closed() {
+        use neo_custody::{compute_statement_root, PqSigAggSecurityRegime, PQ_SIG_AGG_SCHEMA_V1};
+
+        let mut bundle = execute_epoch(&sample_request()).unwrap();
+        let statements = epoch_admitted_pq_sig_statements(&bundle).unwrap();
+        assert_eq!(statements.len(), 3);
+
+        let l1_pp_root = [0x11u8; 32];
+        let l2_pp_root = [0x22u8; 32];
+        let make_receipt =
+            |regime: PqSigAggSecurityRegime, n_queries: usize, stmts: &[PqSigAggStatement]| {
+                let mut r = PqSigAggReceipt {
+                    schema: PQ_SIG_AGG_SCHEMA_V1.to_string(),
+                    regime,
+                    inner_k: 3,
+                    b1: 1,
+                    b2: 1,
+                    inner_log_blowup: 4,
+                    inner_n_queries: n_queries,
+                    inner_pow_bits: 20,
+                    l1_n_queries: n_queries,
+                    l2_log_blowup: 4,
+                    l2_n_queries: n_queries,
+                    l2_pow_bits: 20,
+                    l1_pp_root,
+                    l2_pp_root,
+                    statement_root: compute_statement_root(stmts),
+                    wire_bytes: 2_000, // strictly smaller than 3 * 3_309 = 9_927 B raw ML-DSA-65
+                    proof_bytes: Vec::new(),
+                };
+                DeterministicPqSigAggAdapter::seal_reference_envelope(&mut r);
+                r
+            };
+
+        let coord_kp = PqKeypair::from_seed([0xC0; 32]);
+        let resign = |b: &mut EpochReceiptBundle| {
+            let dig = compute_bundle_digest(b);
+            b.bundle_digest = dig;
+            b.coordinator_sig = coord_kp
+                .sign_for_tier(b.anchor.assumption_tier, &dig)
+                .unwrap();
+        };
+
+        bundle.pq_sig_agg_receipt = Some(make_receipt(
+            PqSigAggSecurityRegime::FullProvenJohnson128,
+            54,
+            &statements,
+        ));
+        resign(&mut bundle);
+        assert!(verify_epoch_bundle(&bundle).is_ok());
+
+        // Custom pinned-root policy passes when roots match and fails closed when mismatched.
+        let mut pinned_policy = PqSigAggPolicy {
+            expected_l1_pp_root: Some(l1_pp_root),
+            expected_l2_pp_root: Some(l2_pp_root),
+            ..PqSigAggPolicy::default()
+        };
+        assert!(verify_epoch_bundle_with_pq_agg(
+            &bundle,
+            &DeterministicPqSigAggAdapter,
+            &pinned_policy
+        )
+        .is_ok());
+        pinned_policy.expected_l2_pp_root = Some([0xFFu8; 32]);
+        assert!(verify_epoch_bundle_with_pq_agg(
+            &bundle,
+            &DeterministicPqSigAggAdapter,
+            &pinned_policy
+        )
+        .is_err());
+
+        // Regime downgrade to Conjectured128 must fail closed even if coordinator re-signs.
+        let mut downgraded = bundle.clone();
+        downgraded.pq_sig_agg_receipt = Some(make_receipt(
+            PqSigAggSecurityRegime::Conjectured128,
+            27,
+            &statements,
+        ));
+        resign(&mut downgraded);
+        assert!(verify_epoch_bundle(&downgraded).is_err());
+
+        // Proof byte tamper must fail closed.
+        let mut tampered_proof = bundle.clone();
+        tampered_proof
+            .pq_sig_agg_receipt
+            .as_mut()
+            .unwrap()
+            .proof_bytes[12] ^= 0x01;
+        assert!(verify_epoch_bundle(&tampered_proof).is_err());
+
+        // Statement mismatch (receipt proven over mutated msg_hash) must fail closed.
+        let mut wrong_statements = statements.clone();
+        wrong_statements[0].msg_hash[0] ^= 0x80;
+        let mut mismatched = bundle.clone();
+        mismatched.pq_sig_agg_receipt = Some(make_receipt(
+            PqSigAggSecurityRegime::FullProvenJohnson128,
+            54,
+            &wrong_statements,
+        ));
+        resign(&mut mismatched);
+        assert!(verify_epoch_bundle(&mismatched).is_err());
     }
 }

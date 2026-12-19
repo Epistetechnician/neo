@@ -12,6 +12,7 @@ use neo_custody::{
 struct CliArgs<'a> {
     bundle_path: &'a str,
     pq_agg_verifier_cmd: Option<&'a str>,
+    pq_agg_allow_small_batch: bool,
     sep_anchor_path: Option<&'a str>,
     sep_verifier_cmd: Option<&'a str>,
 }
@@ -22,12 +23,18 @@ fn parse_args(args: &[String]) -> Result<CliArgs<'_>, String> {
     }
     let bundle_path = args[1].as_str();
     let mut pq_agg_verifier_cmd = None;
+    let mut pq_agg_allow_small_batch = false;
     let mut sep_anchor_path = None;
     let mut sep_verifier_cmd = None;
 
     let mut i = 2;
     while i < args.len() {
         let flag = args[i].as_str();
+        if flag == "--pq-agg-allow-small-batch" {
+            pq_agg_allow_small_batch = true;
+            i += 1;
+            continue;
+        }
         let val = args
             .get(i + 1)
             .map(String::as_str)
@@ -53,6 +60,7 @@ fn parse_args(args: &[String]) -> Result<CliArgs<'_>, String> {
     Ok(CliArgs {
         bundle_path,
         pq_agg_verifier_cmd,
+        pq_agg_allow_small_batch,
         sep_anchor_path,
         sep_verifier_cmd,
     })
@@ -65,7 +73,7 @@ fn main() -> ExitCode {
         Err(msg) => {
             eprintln!("{msg}");
             eprintln!(
-                "Usage: neo_verify <receipt_bundle.json> [--pq-agg-verifier-cmd <verifier_bin>] [--sep-anchor <sep_anchor.json> --sep-verifier-cmd <abzu_sep_verify>]"
+                "Usage: neo_verify <receipt_bundle.json> [--pq-agg-verifier-cmd <verifier_bin>] [--pq-agg-allow-small-batch] [--sep-anchor <sep_anchor.json> --sep-verifier-cmd <abzu_sep_verify>]"
             );
             return ExitCode::from(2);
         }
@@ -86,17 +94,42 @@ fn main() -> ExitCode {
         }
     };
 
+    let mut pq_policy = PqSigAggPolicy::default();
+    if cli.pq_agg_allow_small_batch {
+        pq_policy.require_smaller_than_ml_dsa_65 = false;
+    }
+
     let result = match cli.pq_agg_verifier_cmd {
         Some(cmd) => {
             let verifier = ExternalCommandPqSigAggVerifier::new(cmd);
-            verify_epoch_bundle_with_pq_agg(&bundle, &verifier, &PqSigAggPolicy::default())
+            verify_epoch_bundle_with_pq_agg(&bundle, &verifier, &pq_policy)
         }
-        None => verify_epoch_bundle(&bundle),
+        None => {
+            if cli.pq_agg_allow_small_batch {
+                verify_epoch_bundle_with_pq_agg(
+                    &bundle,
+                    &neo_custody::DeterministicPqSigAggAdapter,
+                    &pq_policy,
+                )
+            } else {
+                verify_epoch_bundle(&bundle)
+            }
+        }
     };
     if let Err(e) = result {
         eprintln!("REJECTED: {e}");
         return ExitCode::from(1);
     }
+
+    let pq_summary = match &bundle.pq_sig_agg_receipt {
+        Some(agg) => format!(
+            " pq_agg=verified(n={},regime={:?},wire={}B)",
+            agg.inner_k * agg.b1 * agg.b2,
+            agg.regime,
+            agg.wire_bytes
+        ),
+        None => String::new(),
+    };
 
     if let (Some(anchor_path), Some(sep_cmd)) = (cli.sep_anchor_path, cli.sep_verifier_cmd) {
         let anchor_raw = match fs::read_to_string(anchor_path) {
@@ -118,11 +151,12 @@ fn main() -> ExitCode {
         match verifier.verify_sep_anchor(&sep_anchor, &bundle_digest_hex) {
             Ok(v) => {
                 println!(
-                    "VERIFIED epoch={} admitted={} decision={:?} leak={:.3e} sep_key_id={} sep_model={} sep_counter={}",
+                    "VERIFIED epoch={} admitted={} decision={:?} leak={:.3e}{} sep_key_id={} sep_model={} sep_counter={}",
                     bundle.anchor.epoch_id,
                     bundle.admitted_count,
                     bundle.promotion_verdict.decision,
                     bundle.post_merge_orth_leak_sq,
+                    pq_summary,
                     v.key_id_hex,
                     v.hardware_model,
                     v.sign_counter
@@ -137,11 +171,12 @@ fn main() -> ExitCode {
     }
 
     println!(
-        "VERIFIED epoch={} admitted={} decision={:?} leak={:.3e}",
+        "VERIFIED epoch={} admitted={} decision={:?} leak={:.3e}{}",
         bundle.anchor.epoch_id,
         bundle.admitted_count,
         bundle.promotion_verdict.decision,
-        bundle.post_merge_orth_leak_sq
+        bundle.post_merge_orth_leak_sq,
+        pq_summary
     );
     ExitCode::SUCCESS
 }
@@ -160,6 +195,7 @@ mod tests {
         let basic = parse_args(&a1).expect("basic");
         assert_eq!(basic.bundle_path, "b.json");
         assert!(basic.pq_agg_verifier_cmd.is_none());
+        assert!(!basic.pq_agg_allow_small_batch);
         assert!(basic.sep_anchor_path.is_none());
 
         let a2 = s(&[
@@ -167,6 +203,7 @@ mod tests {
             "b.json",
             "--pq-agg-verifier-cmd",
             "/bin/pq",
+            "--pq-agg-allow-small-batch",
             "--sep-anchor",
             "sep.json",
             "--sep-verifier-cmd",
@@ -174,6 +211,7 @@ mod tests {
         ]);
         let both = parse_args(&a2).expect("both");
         assert_eq!(both.pq_agg_verifier_cmd, Some("/bin/pq"));
+        assert!(both.pq_agg_allow_small_batch);
         assert_eq!(both.sep_anchor_path, Some("sep.json"));
         assert_eq!(both.sep_verifier_cmd, Some("/bin/sep"));
 

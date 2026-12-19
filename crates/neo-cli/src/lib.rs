@@ -86,6 +86,8 @@ pub struct VerifiedWorkerRecord {
     pub reject_reason: Option<String>,
     #[serde(default)]
     pub freivalds_proof: Option<FreivaldsFullMatrixProof>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keccak_wots_pk_root: Option<Digest32>,
 }
 
 /// Self-contained, offline-verifiable Epoch Receipt Bundle (`neo-verify` input).
@@ -197,11 +199,25 @@ pub fn compute_bundle_digest(bundle: &EpochReceiptBundle) -> Digest32 {
         buf.extend_from_slice(&agg.l2_pp_root);
         buf.extend_from_slice(&agg.wire_bytes.to_le_bytes());
     }
+    if bundle
+        .worker_records
+        .iter()
+        .any(|rec| rec.keccak_wots_pk_root.is_some())
+    {
+        buf.extend_from_slice(b"neo.v1.keccak_wots_pk_roots");
+        for rec in &bundle.worker_records {
+            if let Some(pk_root) = rec.keccak_wots_pk_root {
+                buf.push(rec.worker_index);
+                buf.extend_from_slice(&pk_root);
+            }
+        }
+    }
     hash_domain(b"neo.v1.epoch_receipt_bundle", &buf)
 }
 
 /// Derives the canonical ordered PQ signature aggregation statements for all admitted
-/// workers in an epoch bundle (`pk_root = worker_id`, `msg_hash = envelope_signing_digest`).
+/// workers in an epoch bundle (`pk_root = keccak_wots_pk_root.unwrap_or(worker_id)`,
+/// `msg_hash = envelope_signing_digest`).
 pub fn epoch_admitted_pq_sig_statements(
     bundle: &EpochReceiptBundle,
 ) -> Result<Vec<PqSigAggStatement>, CliError> {
@@ -211,7 +227,7 @@ pub fn epoch_admitted_pq_sig_statements(
             let msg_hash = envelope_signing_digest(&rec.envelope)
                 .map_err(|e| CliError::VerificationFailed(e.to_string()))?;
             out.push(PqSigAggStatement {
-                pk_root: rec.envelope.worker_id,
+                pk_root: rec.keccak_wots_pk_root.unwrap_or(rec.envelope.worker_id),
                 msg_hash,
             });
         }
@@ -426,6 +442,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
                             admitted: true,
                             reject_reason: None,
                             freivalds_proof: Some(fproof),
+                            keccak_wots_pk_root: None,
                         });
                     }
                     Err(ferr) => {
@@ -438,6 +455,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
                             admitted: false,
                             reject_reason: Some(format!("freivalds full-matrix rejected: {ferr}")),
                             freivalds_proof: None,
+                            keccak_wots_pk_root: None,
                         });
                     }
                 }
@@ -452,6 +470,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
                     admitted: false,
                     reject_reason: Some(err.to_string()),
                     freivalds_proof: None,
+                    keccak_wots_pk_root: None,
                 });
             }
         }
@@ -527,6 +546,130 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
             .sign_for_tier(req.assumption_tier, b"init")
             .map_err(|e| CliError::InvalidInput(e.to_string()))?,
     };
+    let digest = compute_bundle_digest(&bundle);
+    bundle.bundle_digest = digest;
+    bundle.coordinator_sig = coord_kp
+        .sign_for_tier(req.assumption_tier, &digest)
+        .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+
+    Ok(bundle)
+}
+
+#[derive(Serialize)]
+struct ExternalPqAggWorkerSignTask {
+    sk_seed: Digest32,
+    leaf_index: u64,
+    msg_hash: Digest32,
+}
+
+#[derive(Serialize)]
+struct ExternalPqAggProveRequest<'a> {
+    regime: &'a str,
+    workers: Vec<ExternalPqAggWorkerSignTask>,
+}
+
+#[derive(Deserialize)]
+struct ExternalPqAggProveResponse {
+    statements: Vec<PqSigAggStatement>,
+    receipt: PqSigAggReceipt,
+}
+
+/// Executes a full Neo epoch and binds a real external two-level recursive Keccak-WOTS
+/// Circle-STARK aggregation receipt (via `prover_cmd prove-statements`) over the exact
+/// admitted worker `envelope_signing_digest`s before sealing `bundle_digest` and `coordinator_sig`.
+pub fn execute_epoch_with_pq_agg_prover(
+    req: &EpochRunRequest,
+    prover_cmd: &str,
+    regime: &str,
+) -> Result<EpochReceiptBundle, CliError> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut bundle = execute_epoch(req)?;
+    let mut tasks = Vec::with_capacity(bundle.admitted_count);
+    let mut expected_msg_hashes = Vec::with_capacity(bundle.admitted_count);
+    let mut admitted_indices = Vec::with_capacity(bundle.admitted_count);
+
+    for (idx, rec) in bundle.worker_records.iter().enumerate() {
+        if rec.admitted {
+            let msg_hash = envelope_signing_digest(&rec.envelope)
+                .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+            let sk_seed = hash_domain(b"neo.v1.keccak_wots_worker_seed", &[rec.worker_index]);
+            tasks.push(ExternalPqAggWorkerSignTask {
+                sk_seed,
+                leaf_index: req.epoch_id,
+                msg_hash,
+            });
+            expected_msg_hashes.push(msg_hash);
+            admitted_indices.push(idx);
+        }
+    }
+    if tasks.is_empty() {
+        return Err(CliError::InvalidInput(
+            "cannot prove PQ aggregation receipt for epoch with 0 admitted workers".into(),
+        ));
+    }
+
+    let prove_req = ExternalPqAggProveRequest {
+        regime,
+        workers: tasks,
+    };
+    let payload = serde_json::to_vec(&prove_req)
+        .map_err(|e| CliError::InvalidInput(format!("serialize prove request: {e}")))?;
+
+    let mut child = Command::new(prover_cmd)
+        .arg("prove-statements")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            CliError::InvalidInput(format!("failed to spawn PQ agg prover '{prover_cmd}': {e}"))
+        })?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(&payload).map_err(|e| {
+            CliError::InvalidInput(format!("failed to write prove request to stdin: {e}"))
+        })?;
+    }
+    let output = child.wait_with_output().map_err(|e| {
+        CliError::InvalidInput(format!(
+            "failed to wait for PQ agg prover '{prover_cmd}': {e}"
+        ))
+    })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(CliError::InvalidInput(format!(
+            "PQ agg prover exited with status {}: {}",
+            output.status,
+            stderr.trim()
+        )));
+    }
+
+    let resp: ExternalPqAggProveResponse = serde_json::from_slice(&output.stdout)
+        .map_err(|e| CliError::InvalidInput(format!("invalid PQ agg prover JSON: {e}")))?;
+    if resp.statements.len() != admitted_indices.len() {
+        return Err(CliError::InvalidInput(format!(
+            "PQ agg prover statement count mismatch: expected {}, got {}",
+            admitted_indices.len(),
+            resp.statements.len()
+        )));
+    }
+    for (pos, (&rec_idx, stmt)) in admitted_indices
+        .iter()
+        .zip(resp.statements.iter())
+        .enumerate()
+    {
+        if stmt.msg_hash != expected_msg_hashes[pos] {
+            return Err(CliError::InvalidInput(format!(
+                "PQ agg prover msg_hash mismatch at admitted worker slot {pos}"
+            )));
+        }
+        bundle.worker_records[rec_idx].keccak_wots_pk_root = Some(stmt.pk_root);
+    }
+    bundle.pq_sig_agg_receipt = Some(resp.receipt);
+
+    let coord_kp = PqKeypair::from_seed([0xC0; 32]);
     let digest = compute_bundle_digest(&bundle);
     bundle.bundle_digest = digest;
     bundle.coordinator_sig = coord_kp
@@ -936,5 +1079,32 @@ mod tests {
         ));
         resign(&mut mismatched);
         assert!(verify_epoch_bundle(&mismatched).is_err());
+
+        // Keccak-WOTS pk_root binding: setting pk_roots updates admitted statements and
+        // bundle_digest; tampering a pk_root fails closed both before and after re-signing.
+        let mut bound = execute_epoch(&sample_request()).unwrap();
+        for rec in &mut bound.worker_records {
+            if rec.admitted {
+                rec.keccak_wots_pk_root = Some([0xA0 + rec.worker_index; 32]);
+            }
+        }
+        let bound_stmts = epoch_admitted_pq_sig_statements(&bound).unwrap();
+        assert_eq!(bound_stmts[0].pk_root, [0xA0; 32]);
+        bound.pq_sig_agg_receipt = Some(make_receipt(
+            PqSigAggSecurityRegime::FullProvenJohnson128,
+            54,
+            &bound_stmts,
+        ));
+        resign(&mut bound);
+        assert!(verify_epoch_bundle(&bound).is_ok());
+
+        let mut pk_tampered = bound.clone();
+        pk_tampered.worker_records[0]
+            .keccak_wots_pk_root
+            .as_mut()
+            .unwrap()[0] ^= 0x01;
+        assert!(verify_epoch_bundle(&pk_tampered).is_err());
+        resign(&mut pk_tampered);
+        assert!(verify_epoch_bundle(&pk_tampered).is_err());
     }
 }

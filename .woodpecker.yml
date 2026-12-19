@@ -1,0 +1,56 @@
+when:
+  - event: push
+    branch: main
+  - event: [pull_request, manual]
+
+steps:
+  - name: hygiene-scan
+    image: debian:bookworm-slim
+    commands:
+      - '! grep -rnE "/Users/|/home/[a-z]" docs crates python benchmarks formal/lean/Neo contracts/src contracts/test README.md AGENTS.md'
+
+  - name: rust-workspace
+    image: rust:1-bookworm
+    volumes:
+      - /var/cache/neo-wp/cargo:/usr/local/cargo/registry
+      - /var/cache/neo-wp/target:/cache/target
+    environment:
+      CARGO_TARGET_DIR: /cache/target
+      CARGO_INCREMENTAL: "0"
+    commands:
+      - rustup component add rustfmt clippy
+      - cargo fmt --all -- --check
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - cargo test --workspace
+      - cargo build -p neo-cli --bins
+
+  - name: python-tests
+    image: python:3.12-slim
+    commands:
+      - pip install --no-cache-dir ruff pytest numpy hypothesis
+      - ruff check python benchmarks
+      - PYTHONPATH=python:. pytest -v
+
+  - name: lean4-proofs
+    image: debian:bookworm-slim
+    volumes:
+      - /var/cache/neo-wp/elan:/root/.elan
+      - /var/cache/neo-wp/lean-build:/cache/lean-build
+    commands:
+      - 'command -v /root/.elan/bin/lake >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl git >/dev/null && curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none)'
+      - export PATH="/root/.elan/bin:$PATH"
+      - cd formal/lean
+      - mkdir -p .lake && ln -sfn /cache/lean-build .lake/build
+      - lake build
+      - '! grep -rnE "^\s*sorry\b|\bby\s+sorry\b|\bsorryAx\b" Neo/ Neo.lean'
+
+  - name: solidity-foundry
+    image: node:22-bookworm
+    volumes:
+      - /var/cache/neo-wp/foundry:/root/.foundry
+      - /var/cache/neo-wp/svm:/root/.svm
+    commands:
+      - 'command -v /root/.foundry/bin/forge >/dev/null 2>&1 || (curl -sSfL https://foundry.paradigm.xyz | bash && /root/.foundry/bin/foundryup)'
+      - export PATH="/root/.foundry/bin:$PATH"
+      - cd contracts
+      - forge test -vv

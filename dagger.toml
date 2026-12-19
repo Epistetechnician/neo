@@ -1,0 +1,13 @@
+[modules.dang-sdk]
+source = "dagger.io/sdk/dang"
+
+[sdks.dang]
+module = "dang-sdk"
+
+[modules.neo]
+main = true
+source = ".dagger/modules/neo"
+
+[sdks.dang.scopes.".dagger/modules/neo"]
+is-module = true
+name = "neo"

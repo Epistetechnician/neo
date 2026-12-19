@@ -1,0 +1,129 @@
+"""
+Neo reproducible CI/CD pipeline (Rust workspace + Python lint/tests + Lean 4 zero-sorry + Solidity Foundry + hygiene scan).
+"""
+type Neo {
+  rustImage: String! = "rust:1-bookworm"
+  pythonImage: String! = "python:3.12-slim"
+
+  pub rustEnv(ws: Workspace!): Container! {
+    let src = ws.directory(
+      "/",
+      exclude: ["**/.dagger", "**/.git", "**/target", "**/formal/lean/.lake", "**/contracts/out", "**/contracts/cache"],
+      gitignore: true,
+    )
+    container
+      .from(rustImage)
+      .withExec(["rustup", "component", "add", "rustfmt", "clippy"])
+      .withMountedCache("/usr/local/cargo/registry", cacheVolume("neo-cargo-registry"), sharing: LOCKED)
+      .withMountedCache("/usr/local/cargo/git", cacheVolume("neo-cargo-git"), sharing: LOCKED)
+      .withDirectory("/src", src)
+      .withMountedCache("/src/target", cacheVolume("neo-cargo-target"), sharing: LOCKED)
+      .withWorkdir("/src")
+  }
+
+  pub pythonEnv(ws: Workspace!): Container! {
+    let src = ws.directory(
+      "/",
+      exclude: ["**/.dagger", "**/.git", "**/target", "**/formal/lean/.lake", "**/contracts/out", "**/contracts/cache"],
+      gitignore: true,
+    )
+    container
+      .from(pythonImage)
+      .withExec(["pip", "install", "--no-cache-dir", "ruff", "pytest", "numpy", "hypothesis"])
+      .withDirectory("/src", src)
+      .withWorkdir("/src")
+  }
+
+  pub leanEnv(ws: Workspace!): Container! {
+    let leanSrc = ws.directory(
+      "/formal/lean",
+      exclude: ["**/.lake"],
+      gitignore: true,
+    )
+    container
+      .from(rustImage)
+      .withMountedCache("/root/.elan", cacheVolume("neo-elan"), sharing: LOCKED)
+      .withExec([
+        "sh",
+        "-c",
+        "if [ ! -x /root/.elan/bin/lake ]; then curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none --no-modify-path; fi",
+      ])
+      .withEnvVariable(
+        "PATH",
+        "/root/.elan/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      )
+      .withDirectory("/src/formal/lean", leanSrc)
+      .withMountedCache("/src/formal/lean/.lake", cacheVolume("neo-lean-lake"), sharing: LOCKED)
+      .withWorkdir("/src/formal/lean")
+  }
+
+  pub foundryEnv(ws: Workspace!): Container! {
+    let contractsSrc = ws.directory(
+      "/contracts",
+      exclude: ["**/out", "**/cache"],
+      gitignore: true,
+    )
+    container
+      .from(rustImage)
+      .withMountedCache("/root/.foundry", cacheVolume("neo-foundry"), sharing: LOCKED)
+      .withExec([
+        "sh",
+        "-ec",
+        "if [ ! -x /root/.foundry/bin/forge ]; then curl --retry 5 --retry-all-errors -sSfL https://foundry.paradigm.xyz | bash && /root/.foundry/bin/foundryup; fi",
+      ])
+      .withEnvVariable(
+        "PATH",
+        "/root/.foundry/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      )
+      .withDirectory("/src/contracts", contractsSrc)
+      .withWorkdir("/src/contracts")
+  }
+
+  pub rustWorkspace(ws: Workspace!): Void @check {
+    rustEnv(ws)
+      .withExec(["cargo", "fmt", "--all", "--", "--check"])
+      .withExec(["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])
+      .withExec(["cargo", "test", "--workspace"])
+      .withExec(["cargo", "build", "-p", "neo-cli", "--bins"])
+      .sync
+    null
+  }
+
+  pub pythonTests(ws: Workspace!): Void @check {
+    pythonEnv(ws)
+      .withExec(["ruff", "check", "python", "benchmarks"])
+      .withExec(["sh", "-ec", "PYTHONPATH=python:. pytest -v"])
+      .sync
+    null
+  }
+
+  pub leanProofs(ws: Workspace!): Void @check {
+    leanEnv(ws)
+      .withExec(["lake", "build"])
+      .withExec([
+        "sh",
+        "-ec",
+        "! grep -rnE '^\\s*sorry\\b|\\bby\\s+sorry\\b|\\bsorryAx\\b' Neo/ Neo.lean",
+      ])
+      .sync
+    null
+  }
+
+  pub solidityFoundry(ws: Workspace!): Void @check {
+    foundryEnv(ws)
+      .withExec(["forge", "test", "-vv"])
+      .sync
+    null
+  }
+
+  pub hygieneScan(ws: Workspace!): Void @check {
+    pythonEnv(ws)
+      .withExec([
+        "sh",
+        "-ec",
+        "! grep -rnE '/Users/|/home/[a-z]' docs crates python benchmarks formal/lean/Neo contracts/src contracts/test README.md AGENTS.md",
+      ])
+      .sync
+    null
+  }
+}

@@ -451,6 +451,7 @@ for row_id in (
     "b11-spectral-merge",
     "b12a-spectral-extrap",
     "b12b-spectral-scaling",
+    "b12b-long-truncation-unconfound",
 ):
     entry = indexed[row_id]
     actual = file_sha(entry["artifact"])
@@ -622,8 +623,65 @@ print(
     f"honest negatives: E2_DENOISE={(s_r1_12_h-s_en12_h)*100:+.2f}pp, "
     f"CM_4X={(s25_h-s_raw_h)*100:+.2f}pp, P_r1_kl08={(p_r1_08_h-p_r1_h)*100:+.2f}pp)"
 )
+
+b12l = json.load(open("benchmarks/b12_spectral_extrap/b12b_long_receipt.json"))
+assert b12l["math_max_tokens"] == 1024 and b12l["gsm_max_tokens"] == 512 and b12l["max_model_len"] == 2048
+assert b12l["cost"]["within_cap"] is False and abs(b12l["cost"]["total_usd"] - 5.317) < 0.01
+g12l = b12l["gates"]
+assert g12l["complete_12_arms"] is True and g12l["pre_is_long"] is True
+for gk in (
+    "KG_LONG_P_CLIFF_RESOLVED",
+    "KG_LONG_E1_BEATS_E2",
+    "KG_LONG_CM2X_SURVIVES",
+    "KG_LONG_P8_50_WINS",
+    "KG_LONG_SEQ_GAIN_OVER_RAW",
+):
+    assert g12l[gk] is False, (gk, g12l[gk])
+raw12l = json.load(open("benchmarks/b12_spectral_extrap/results/eval_scores_raw_b12b_long.json"))
+assert len(raw12l) == 12
+pre_l_h = mean(raw12l["PRE"]["math_holdout_scores"])
+pre_l_r = mean(raw12l["PRE"]["math_reserve_scores"])
+pre_l_g = mean(raw12l["PRE"]["gsm8k_scores"])
+assert abs(pre_l_h * 100.0 - 47.925) < 0.01 and abs(pre_l_r * 100.0 - 47.65) < 0.02 and abs(pre_l_g * 100.0 - 74.00) < 0.01
+sraw_l_h = mean(raw12l["s625_S_raw"]["math_holdout_scores"] + raw12l["s626_S_raw"]["math_holdout_scores"])
+sraw_l_r = mean(raw12l["s625_S_raw"]["math_reserve_scores"] + raw12l["s626_S_raw"]["math_reserve_scores"])
+sraw_l_g = mean(raw12l["s625_S_raw"]["gsm8k_scores"] + raw12l["s626_S_raw"]["gsm8k_scores"])
+s50_l_h = mean(raw12l["s625_S_50_r1_kl12"]["math_holdout_scores"] + raw12l["s626_S_50_r1_kl12"]["math_holdout_scores"])
+skl25_l_h = mean(raw12l["s625_S_kl25"]["math_holdout_scores"] + raw12l["s626_S_kl25"]["math_holdout_scores"])
+sr1_l_h = mean(raw12l["s625_S_r1_kl12"]["math_holdout_scores"] + raw12l["s626_S_r1_kl12"]["math_holdout_scores"])
+sr1_l_r = mean(raw12l["s625_S_r1_kl12"]["math_reserve_scores"] + raw12l["s626_S_r1_kl12"]["math_reserve_scores"])
+sr1_l_g = mean(raw12l["s625_S_r1_kl12"]["gsm8k_scores"] + raw12l["s626_S_r1_kl12"]["gsm8k_scores"])
+assert abs((s50_l_h - sraw_l_h) * 100.0 - 0.575) < 0.02
+assert abs((skl25_l_h - sr1_l_h) * 100.0 - (-0.7875)) < 0.02
+assert abs((sr1_l_h - sraw_l_h) * 100.0 - 2.3875) < 0.02
+assert abs((sr1_l_r - sraw_l_r) * 100.0 - 0.1567) < 0.02
+assert abs((sr1_l_g - sraw_l_g) * 100.0 - (-2.7917)) < 0.02
+assert abs(mean(raw12l["s626_S_kl25"]["gsm8k_scores"]) * 100.0 - 66.9167) < 0.02
+assert b12l["non_compensating"]["s626_S_kl25"] is False
+d_p08 = raw12l["s626_P_r1_kl08"]["diagnostics"]["holdout"]
+d_p12 = raw12l["s626_P_r1_kl12"]["diagnostics"]["holdout"]
+assert abs(d_p08["trunc_rate"] - 0.9115) < 1e-4 and abs(d_p08["rep_loop_rate"] - 0.58875) < 1e-4
+assert abs(d_p12["trunc_rate"] - 0.985) < 1e-4 and abs(d_p12["rep_loop_rate"] - 0.63225) < 1e-4
+assert len(b12l["neo_verify"]) == 11 and all(
+    v["ok"] and v["decision"] == "Reject" for v in b12l["neo_verify"].values()
+)
+
+# Read-only Rust neo_node + neo_verify replay on committed B12b-Long request in a temp dir
+req_12l_src = Path("benchmarks/b12_spectral_extrap/results/neo_bundles_b12b_long/neo_req_s625_S_50_r1_kl12.json")
+with tempfile.TemporaryDirectory() as td:
+    bun_p = Path(td) / "b12b_long_s625_S_50_r1_kl12_bundle.json"
+    subprocess.run([str(neo_node), str(req_12l_src), str(bun_p)], check=True, capture_output=True)
+    v_12l = subprocess.check_output([str(neo_verify), str(bun_p)], text=True).strip()
+    assert v_12l.startswith("VERIFIED") and "epoch=19274" in v_12l and "admitted=1" in v_12l and "decision=Reject" in v_12l, v_12l
+    print(f"[ok] neo_verify(B12b-Long s625_S_50_r1_kl12 replay): {v_12l}")
+print(
+    f"[ok] B12b-Long recounted (12/12 arms, 0/5 gates, Branch C NULL STOP: "
+    f"CM2X={(s50_l_h-sraw_l_h)*100:+.2f}pp, E1-E2={(skl25_l_h-sr1_l_h)*100:+.2f}pp, "
+    f"Sr1-Sraw={(sr1_l_h-sraw_l_h)*100:+.2f}pp H / {(sr1_l_g-sraw_l_g)*100:+.2f}pp G, "
+    f"P_r1 rep={d_p08['rep_loop_rate']*100:.1f}%/{d_p12['rep_loop_rate']*100:.1f}%)"
+)
 PY
-python3 -m pytest -q benchmarks/b10_cm1_topology/test_cm_harness.py benchmarks/b11_spectral_merge/test_spectral_ops.py benchmarks/b12_spectral_extrap/test_spectral_extrap_ops.py
+python3 -m pytest -q benchmarks/b10_cm1_topology/test_cm_harness.py benchmarks/b11_spectral_merge/test_spectral_ops.py benchmarks/b12_spectral_extrap/test_spectral_extrap_ops.py benchmarks/b13_loop_ablation/test_loop_ablation_ops.py
 
 if [ "$OFFLINE" -eq 1 ]; then
   echo "==> [6/6] Skipping live Base Sepolia RPC check (--offline mode)"

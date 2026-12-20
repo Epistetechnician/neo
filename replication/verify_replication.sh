@@ -432,6 +432,79 @@ except ImportError:
     print("[skip] agentdojo not installed; mechanism check skipped (pip install agentdojo==0.1.34 to enable)")
 PY
 
+echo "==> [5c/6] Verifying B10 (CM1 topology negative) + B11 (spectral merge + rank-matched control caveat)"
+python3 - <<'PY'
+import hashlib
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+def file_sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+idx = json.load(open("evidence/INDEX.json"))
+indexed = {r["id"]: r for r in idx["rows"]}
+for row_id in ("b10-cm1-topology", "b11-spectral-merge"):
+    entry = indexed[row_id]
+    actual = file_sha(entry["artifact"])
+    assert actual == entry["sha256"], (row_id, actual, entry["sha256"])
+    print(f"[ok] evidence-index integrity: {row_id} sha256 matches ({actual[:16]}...)")
+
+b10 = json.load(open("benchmarks/b10_cm1_topology/b10_cm1_receipt.json"))
+assert b10["seeds_verified"] == [625, 626]
+assert b10["kg_cm1_pass"] is False and b10["kg_cm2_pass"] is False
+assert b10["within_20_usd_cap"] is True and b10["total_estimated_usd"] <= 20.0
+for s in ("625", "626"):
+    summary = json.load(open(f"benchmarks/b10_cm1_topology/results/seed_{s}/summary.json"))
+    assert abs(summary["flops"]["P_over_S_ratio"] - 1.0) < 0.01
+    arms = b10["per_seed"][s]["neo_verify"]
+    assert len(arms) == 5 and all(v["ok"] and v["decision"] == "Reject" for v in arms.values())
+
+# Read-only Rust neo_node + neo_verify replay on a canonical B10 request in a temp dir
+neo_node = Path("target/release/neo_node")
+neo_verify = Path("target/release/neo_verify")
+if not neo_node.exists():
+    neo_node = Path("target/debug/neo_node")
+if not neo_verify.exists():
+    neo_verify = Path("target/debug/neo_verify")
+reqs_625 = json.load(open("benchmarks/b10_cm1_topology/results/seed_625/neo_requests.json"))
+with tempfile.TemporaryDirectory() as td:
+    req_p = Path(td) / "b10_s625_P_ns_isoKL_req.json"
+    bun_p = Path(td) / "b10_s625_P_ns_isoKL_bundle.json"
+    req_p.write_text(json.dumps(reqs_625["P_ns_isoKL"]))
+    subprocess.run([str(neo_node), str(req_p), str(bun_p)], check=True, capture_output=True)
+    v_out = subprocess.check_output([str(neo_verify), str(bun_p)], text=True).strip()
+    assert v_out.startswith("VERIFIED") and "decision=Reject" in v_out, v_out
+    print(f"[ok] neo_verify(B10 s625 P_ns_isoKL replay): {v_out}")
+
+b11 = json.load(open("benchmarks/b11_spectral_merge/b11_spectral_receipt.json"))
+assert b11["kg_b11_a_any_pass"] is True
+assert b11["kg_b11_b_any_pass"] is True
+assert b11["kg_b11_c_pass"] is True
+raw10_625 = json.load(open("benchmarks/b10_cm1_topology/results/seed_625/eval_scores_raw.json"))
+raw10_626 = json.load(open("benchmarks/b10_cm1_topology/results/seed_626/eval_scores_raw.json"))
+raw11 = json.load(open("benchmarks/b11_spectral_merge/results/eval_scores_raw_b11.json"))
+
+def mean(xs):
+    return sum(xs) / len(xs)
+
+p_ns_h = mean(raw10_625["P_ns_isoKL"]["math_holdout_scores"] + raw10_626["P_ns_isoKL"]["math_holdout_scores"])
+s_iso_h = mean(raw10_625["S_isoKL"]["math_holdout_scores"] + raw10_626["S_isoKL"]["math_holdout_scores"])
+p_r1_h = mean(raw11["s625_P_r1_isoKL"]["math_holdout_scores"] + raw11["s626_P_r1_isoKL"]["math_holdout_scores"])
+s_r1_h = mean(raw11["s625_S_r1_isoKL"]["math_holdout_scores"] + raw11["s626_S_r1_isoKL"]["math_holdout_scores"])
+assert abs((p_ns_h - s_iso_h) * 100.0 - (-1.35)) < 0.05, (p_ns_h - s_iso_h)
+assert abs((p_r1_h - s_iso_h) * 100.0 - 2.67) < 0.05, (p_r1_h - s_iso_h)
+assert abs((p_r1_h - s_r1_h) * 100.0 - 0.13) < 0.05, (p_r1_h - s_r1_h)
+assert len(b11["neo_verify"]) == 10 and all(v["ok"] and v["decision"] == "Reject" for v in b11["neo_verify"].values())
+print(
+    f"[ok] B10 (KG-CM1/CM2=False, P_ns-S={(p_ns_h - s_iso_h)*100:+.2f}pp) + "
+    f"B11 (KG-B11-A/B/C=True, P_r1-S={(p_r1_h - s_iso_h)*100:+.2f}pp, "
+    f"S_r1 control tie P_r1-S_r1={(p_r1_h - s_r1_h)*100:+.2f}pp) independently recounted"
+)
+PY
+python3 -m pytest -q benchmarks/b10_cm1_topology/test_cm_harness.py benchmarks/b11_spectral_merge/test_spectral_ops.py
+
 if [ "$OFFLINE" -eq 1 ]; then
   echo "==> [6/6] Skipping live Base Sepolia RPC check (--offline mode)"
 else

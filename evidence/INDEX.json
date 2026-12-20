@@ -212,6 +212,35 @@
    "date": "2026-12-15",
    "modal_app": "ap-6h9IiF4f0Nrge28E2pKYgT",
    "est_cost_usd": 1.36
+  },
+  {
+   "id": "b10-cm1-topology",
+   "artifact": "benchmarks/b10_cm1_topology/b10_cm1_receipt.json",
+   "sha256": "c035507c572e4fbc2742dd26847ef7847355b9319e1b6a05539c75c0001835b2",
+   "preregistration": "benchmarks/b10_cm1_topology/PREREGISTRATION.md",
+   "claim_ceiling": "MachineAttestedReproduction",
+   "scope_note": "Preregistered 2-seed (625, 626) matched-FLOP, matched-KL (calib_KL 0.0393-0.0404) head-to-head of 4-worker parallel NullSpace-MuLoCo specialist RLVR vs sequential centralized RLVR + P_avg naive mean control on Qwen/Qwen3-8B-Base + W_618 under recursive rank-288 Q_621. HONEST NEGATIVE RESULT (KG-CM1=False, KG-CM2=False): pooled P_ns - S MATH holdout -1.35 pp [-2.30, -0.44], reserve -2.66 pp [-4.35, -1.02], GSM8K -0.71 pp [-2.08, +0.71] (all 4 links negative); P_ns - P_avg holdout -0.23 pp [-1.08, +0.61]. Wall-clock speedup 1.840x (s625) / 1.712x (s626) only — no capability-per-FLOP multiplier. All 10 Rust neo_node/neo_verify bundles verified offline (4/5 admitted, Byzantine w4 rejected fail-closed; all decision=Reject; max_ns_leak_sq <= 4.91e-26). Single-operator Modal H100 run ($14.67 receipt-timed, within $20 cap; aborted retries excluded pending billing reconciliation).",
+   "embedded_decision": "Reject",
+   "negative_results_preserved": [
+    "KG-CM1=False and KG-CM2=False preserved as primary falsification of a matched-FLOP parallel capability multiplier under naive/norm-weighted nullspace merging"
+   ],
+   "date": "2026-12-19",
+   "est_cost_usd": 14.67
+  },
+  {
+   "id": "b11-spectral-merge",
+   "artifact": "benchmarks/b11_spectral_merge/b11_spectral_receipt.json",
+   "sha256": "fc7e5ac777da3f82b8ade5448b62c9d5040e3649f2041ade4e3f6ce011e6f6ff",
+   "preregistration": "benchmarks/b11_spectral_merge/PREREGISTRATION.md",
+   "claim_ceiling": "MachineAttestedReproduction",
+   "scope_note": "Preregistered zero-retraining spectral consensus merge + rank-matched sequential controls (12 arms on cached B10 weights, $2.264 receipt-timed within $5.00 cap). Gates: KG-B11-A=True (all 3 spectral candidates), KG-B11-B=True (P_r1_isoKL only: 44.40% MATH holdout, +2.67 pp [+1.65, +3.68] vs S_isoKL; +1.92 pp [+0.27, +3.61] reserve; all 4 links positive), KG-B11-C=True (out-of-budget 2x-FLOP K=8 P8_mp_isoKL 45.07% holdout, +2.42 pp [+1.27, +3.55] vs P8_avg_isoKL). CRITICAL CONTROL CAVEAT: rank-matched sequential S_r1_isoKL tied P_r1_isoKL (44.27% vs 44.40%; P_r1 - S_r1 = +0.13 pp [-0.92, +1.21] holdout, +1.06 pp [-0.74, +2.86] reserve; seeds flip -4.03 pp s625 vs +4.28 pp s626) with better GSM8K (73.17%, eb_lcb=+0.0206 vs PRE) and S_r1 - S_isoKL = +2.55 pp [+1.53, +3.58]. All 10 bundles offline-verified by Rust neo_node/neo_verify (decision=Reject, leak <= 2.204e-33). Single-operator Modal H100 run; not externally replicated.",
+   "embedded_decision": "Reject",
+   "negative_results_preserved": [
+    "Rank-matched sequential control S_r1_isoKL tied P_r1_isoKL (+0.13 pp [-0.92, +1.21] holdout, seed sign flip), proving the B11 lift is primarily low-rank spectral denoising rather than a parallel topology advantage over rank-1 sequential RLVR"
+   ],
+   "date": "2026-12-19",
+   "modal_app": "ap-OUywm54TcxQ3uafs6OMc9P",
+   "est_cost_usd": 2.264
   }
  ],
  "sibling_experiment_index": {

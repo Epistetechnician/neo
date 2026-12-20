@@ -39,6 +39,9 @@ weights/
 checkpoints/
 benchmarks/b1_real_qwen/*_raw.json
 benchmarks/b6_multihost_wan/epoch_workspace/governor_bundle.json
+benchmarks/b10_cm1_topology/results/seed_*/neo_bundle_*.json
+benchmarks/b10_cm1_topology/results/seed_*/neo_req_*.json
+benchmarks/b11_spectral_merge/results/neo_bundles/
 
 # LaTeX build artifacts
 paper/*.aux

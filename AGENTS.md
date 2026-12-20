@@ -4,7 +4,7 @@
 
 - **Split claim ceiling (spec vs. executed benchmarks):**
   - Unexecuted design documents under `docs/` remain **`L0: DesignSpec`**.
-  - Executed experiments under `benchmarks/` (`ep601–624`, `B7`, `B7b`, `B8`, `B9`, `B10`, `B11`, `PCCL E1a/E1b`; see `docs/spend-ledger.md`) are **`LocalDevelopmentUnreviewed` / single-operator Modal-receipt evidence** (`replication/verify_replication.sh --offline` verified). Independent third-party replay is still required before claiming external reproduction or production readiness.
+  - Executed experiments under `benchmarks/` (`ep601–624`, `B7`, `B7b`, `B8`, `B9`, `B10`, `B11`, `B12a`, `PCCL E1a/E1b`; see `docs/spend-ledger.md`) are **`LocalDevelopmentUnreviewed` / single-operator Modal-receipt evidence** (`replication/verify_replication.sh --offline` verified). Independent third-party replay is still required before claiming external reproduction or production readiness.
 - Preserve strict separation between:
   1. **Published external literature** (`ExternalPublished`),
   2. **Verified metrics from sibling repositories** (always state the sibling repo's exact claim ceiling, e.g. `LocalDevelopmentUnreviewed` or `MachineAttestedReproduction`), and

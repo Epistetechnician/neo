@@ -432,11 +432,12 @@ except ImportError:
     print("[skip] agentdojo not installed; mechanism check skipped (pip install agentdojo==0.1.34 to enable)")
 PY
 
-echo "==> [5c/6] Verifying B10 (CM1 topology negative) + B11 (spectral merge + rank-matched control caveat)"
+echo "==> [5c/6] Verifying B10 (CM1 negative) + B11 (spectral merge) + B12a (mechanism isolation & high-KL extrap)"
 python3 - <<'PY'
 import hashlib
 import json
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -445,7 +446,7 @@ def file_sha(path):
 
 idx = json.load(open("evidence/INDEX.json"))
 indexed = {r["id"]: r for r in idx["rows"]}
-for row_id in ("b10-cm1-topology", "b11-spectral-merge"):
+for row_id in ("b10-cm1-topology", "b11-spectral-merge", "b12a-spectral-extrap"):
     entry = indexed[row_id]
     actual = file_sha(entry["artifact"])
     assert actual == entry["sha256"], (row_id, actual, entry["sha256"])
@@ -502,8 +503,66 @@ print(
     f"B11 (KG-B11-A/B/C=True, P_r1-S={(p_r1_h - s_iso_h)*100:+.2f}pp, "
     f"S_r1 control tie P_r1-S_r1={(p_r1_h - s_r1_h)*100:+.2f}pp) independently recounted"
 )
+
+b12 = json.load(open("benchmarks/b12_spectral_extrap/b12a_receipt.json"))
+assert b12["cost"]["within_cap"] is True and b12["cost"]["total_usd"] <= 4.5
+g12 = b12["gates"]
+assert g12["KG_B12_SPEC_S"] is True and g12["KG_B12_SPEC_P"] is True and g12["KG_B12_HIGHKL_S"] is True
+assert g12["KG_B12_HIGHKL_P"] is False and g12["KG_B12_NORM"] is False and g12["KG_B12_P8"] is False
+assert g12["advance_to_b12b"] is True
+raw12 = json.load(open("benchmarks/b12_spectral_extrap/results/eval_scores_raw_b12a.json"))
+s_tail_h = mean(raw12["s625_S_tail_kl04"]["math_holdout_scores"] + raw12["s626_S_tail_kl04"]["math_holdout_scores"])
+p_tail_h = mean(raw12["s625_P_tail_kl04"]["math_holdout_scores"] + raw12["s626_P_tail_kl04"]["math_holdout_scores"])
+s_kl12_h = mean(raw12["s625_S_kl12"]["math_holdout_scores"] + raw12["s626_S_kl12"]["math_holdout_scores"])
+s_r1_12_h = mean(raw12["s625_S_r1_kl12"]["math_holdout_scores"] + raw12["s626_S_r1_kl12"]["math_holdout_scores"])
+p_avg_12_h = mean(raw12["s625_P_avg_kl12"]["math_holdout_scores"] + raw12["s626_P_avg_kl12"]["math_holdout_scores"])
+p_r1_12_h = mean(raw12["s625_P_r1_kl12"]["math_holdout_scores"] + raw12["s626_P_r1_kl12"]["math_holdout_scores"])
+s_enorm_h = mean(raw12["s625_S_enorm"]["math_holdout_scores"] + raw12["s626_S_enorm"]["math_holdout_scores"])
+assert abs((s_r1_h - s_tail_h) * 100.0 - 3.41) < 0.05
+assert abs((p_r1_h - p_tail_h) * 100.0 - 4.00) < 0.05
+assert abs((s_r1_12_h - s_kl12_h) * 100.0 - 2.22) < 0.05
+assert abs((p_r1_12_h - p_avg_12_h) * 100.0 - (-8.55)) < 0.05
+assert abs((s_r1_h - s_enorm_h) * 100.0 - (-0.08)) < 0.05
+assert len(b12["neo_verify"]) == 14 and all(v["ok"] for v in b12["neo_verify"].values())
+assert b12["neo_verify"]["s625_S_enorm"]["decision"] == "Promote"
+
+# Read-only Rust neo_node + neo_verify replay on B12a s625_S_enorm (Promote) in a temp dir
+sys.path.insert(0, "benchmarks/b10_cm1_topology")
+import cm_harness as b10_h
+prep12 = json.load(open("benchmarks/b12_spectral_extrap/results/eval_prep_b12a.json"))
+prep_625 = json.load(open("benchmarks/b10_cm1_topology/results/seed_625/eval_prep.json"))
+arm_en = raw12["s625_S_enorm"]
+pre_h625 = raw10_625["PRE"]["math_holdout_scores"]
+pre_g625 = raw10_625["PRE"]["gsm8k_scores"]
+en_meta = prep12["arms"]["s625_S_enorm"]
+req_en = b10_h.build_neo_epoch_request(
+    epoch_id=18256,
+    q_64x8=prep_625["q_64x8"],
+    honest_slices=[prep_625["honest_slices"][0]],
+    paired_holdout_diffs=[c - p for c, p in zip(arm_en["math_holdout_scores"], pre_h625)],
+    core_fallback_diffs=[c - p for c, p in zip(arm_en["gsm8k_scores"], pre_g625)],
+    paired_pre_scores=pre_h625,
+    core_pre_scores=pre_g625,
+    step_kl=en_meta["step_kl"],
+    safety_retention=en_meta["safety"],
+    wiregate_drift=en_meta["wiregate_cosine"],
+    include_byzantine=True,
+)
+with tempfile.TemporaryDirectory() as td:
+    req_p = Path(td) / "b12a_s625_S_enorm_req.json"
+    bun_p = Path(td) / "b12a_s625_S_enorm_bundle.json"
+    req_p.write_text(json.dumps(req_en))
+    subprocess.run([str(neo_node), str(req_p), str(bun_p)], check=True, capture_output=True)
+    v_en = subprocess.check_output([str(neo_verify), str(bun_p)], text=True).strip()
+    assert v_en.startswith("VERIFIED") and "epoch=18256" in v_en and "decision=Promote" in v_en, v_en
+    print(f"[ok] neo_verify(B12a s625_S_enorm replay): {v_en}")
+print(
+    f"[ok] B12a recounted (SPEC_S={(s_r1_h-s_tail_h)*100:+.2f}pp, SPEC_P={(p_r1_h-p_tail_h)*100:+.2f}pp, "
+    f"HIGHKL_S={(s_r1_12_h-s_kl12_h)*100:+.2f}pp; honest negatives: HIGHKL_P={(p_r1_12_h-p_avg_12_h)*100:+.2f}pp, "
+    f"NORM={(s_r1_h-s_enorm_h)*100:+.2f}pp, P8=False)"
+)
 PY
-python3 -m pytest -q benchmarks/b10_cm1_topology/test_cm_harness.py benchmarks/b11_spectral_merge/test_spectral_ops.py
+python3 -m pytest -q benchmarks/b10_cm1_topology/test_cm_harness.py benchmarks/b11_spectral_merge/test_spectral_ops.py benchmarks/b12_spectral_extrap/test_spectral_extrap_ops.py
 
 if [ "$OFFLINE" -eq 1 ]; then
   echo "==> [6/6] Skipping live Base Sepolia RPC check (--offline mode)"

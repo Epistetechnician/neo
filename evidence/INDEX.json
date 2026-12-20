@@ -241,6 +241,22 @@
    "date": "2026-12-19",
    "modal_app": "ap-OUywm54TcxQ3uafs6OMc9P",
    "est_cost_usd": 2.264
+  },
+  {
+   "id": "b12a-spectral-extrap",
+   "artifact": "benchmarks/b12_spectral_extrap/b12a_receipt.json",
+   "sha256": "b968f3d1ff973c5a482d8c1c3172b867045d3bb2a770c9356d3179edfb3ea870",
+   "preregistration": "benchmarks/b12_spectral_extrap/PREREGISTRATION.md",
+   "claim_ceiling": "MachineAttestedReproduction",
+   "scope_note": "Preregistered B12a mechanism isolation & high-KL spectral extrapolation (16 zero-retraining arms across seeds 625/626 + K=8 on cached B10 weights, $3.514 receipt-timed within $4.50 cap). Gates: KG_B12_SPEC_S=True (S_r1_kl04 - S_tail_kl04 = +3.41 pp [+2.31, +4.48] H, +2.23 pp R), KG_B12_SPEC_P=True (P_r1_kl04 - P_tail_kl04 = +4.00 pp [+2.96, +5.06] H, +4.15 pp R), KG_B12_HIGHKL_S=True (S_r1_kl12 45.93% H / +7.17 pp vs PRE, +2.22 pp [+1.21, +3.20] vs S_kl12, +1.65 pp vs S_r1_kl04), advance_to_b12b=True. HONEST FALSIFICATIONS (3/6 gates False): KG_B12_HIGHKL_P=False (P_r1_kl12 collapsed to 33.70% H: -8.55 pp vs P_avg_kl12, -10.70 pp vs P_r1_kl04, -12.22 pp vs S_r1_kl12; P8_r1_kl12 also collapsed -10.70 pp), KG_B12_NORM=False (norm-matched S_enorm 44.35% H / 74.88% G tied S_r1_kl04 at -0.08 pp [-1.06, +0.89], showing norm scaling accounts for much of the KL=0.04 lift), KG_B12_P8=False (P8_r1_kl04 44.18% beat P8_avg_kl04 +1.52 pp but not P8_mp_kl04). All 14 Rust neo_node/neo_verify bundles verified offline (s625_S_enorm VERIFIED epoch=18256 admitted=1 decision=Promote leak=2.204e-33; other 13 Reject). Single-operator Modal H100 run; not externally replicated.",
+   "embedded_decision": "Mixed (1 Promote s625_S_enorm / 13 Reject)",
+   "negative_results_preserved": [
+    "KG_B12_HIGHKL_P=False: parallel rank-1 extrapolation collapsed at KL=0.12 (P_r1_kl12 -10.70 pp vs P_r1_kl04; P8_r1_kl12 -10.70 pp vs P8_r1_kl04)",
+    "KG_B12_NORM=False: norm-matched S_enorm tied S_r1_kl04 (-0.08 pp [-1.06, +0.89] H), falsifying pure directionality over norm scaling at KL=0.04",
+    "KG_B12_P8=False: P8_r1_kl04 did not exceed P8_mp_kl04"
+   ],
+   "date": "2026-12-19",
+   "est_cost_usd": 3.514
   }
  ],
  "sibling_experiment_index": {

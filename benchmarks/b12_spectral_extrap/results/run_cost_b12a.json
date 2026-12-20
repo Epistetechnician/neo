@@ -1,0 +1,37 @@
+{
+  "prep_usd": 0.36749517021237493,
+  "eval_usd": 3.1464923130721667,
+  "total_usd": 3.5139874832845415,
+  "within_cap": true,
+  "cap_usd": 4.5,
+  "batches": [
+    {
+      "batch": "batch0",
+      "wall_s": 1319.93444735,
+      "usd": 1.4482614075090279
+    },
+    {
+      "batch": "batch1",
+      "wall_s": 1547.754749374,
+      "usd": 1.698230905563139
+    }
+  ],
+  "arms_scored": [
+    "P8_r1_kl04",
+    "P8_r1_kl12",
+    "s625_P_avg_kl12",
+    "s625_P_r1_kl12",
+    "s625_P_tail_kl04",
+    "s625_S_enorm",
+    "s625_S_kl12",
+    "s625_S_r1_kl12",
+    "s625_S_tail_kl04",
+    "s626_P_avg_kl12",
+    "s626_P_r1_kl12",
+    "s626_P_tail_kl04",
+    "s626_S_enorm",
+    "s626_S_kl12",
+    "s626_S_r1_kl12",
+    "s626_S_tail_kl04"
+  ]
+}

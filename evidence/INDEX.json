@@ -257,6 +257,22 @@
    ],
    "date": "2026-12-19",
    "est_cost_usd": 3.514
+  },
+  {
+   "id": "b12b-spectral-scaling",
+   "artifact": "benchmarks/b12_spectral_extrap/b12b_receipt.json",
+   "sha256": "0426b27dcecd7d95e262aff1a67358160d845e8b079f2557542e4159421e4bf5",
+   "preregistration": "benchmarks/b12_spectral_extrap/PREREGISTRATION_B12B.md",
+   "claim_ceiling": "MachineAttestedReproduction",
+   "scope_note": "Preregistered B12b scaling curve (0.25x/0.50x/1.00x FLOPs), E1-vs-E2 at KL=0.12, 1x-FLOP K=8, and high-KL cliff diagnostics (16 zero-retraining arms across cached B10 checkpoints, $3.255 receipt-timed within $4.50 cap). Gates (2/5 True, advance_to_b12c=True): KG_B12B_CM_2X=True (0.50x-FLOP S_50_r1_kl12 beat 1x-FLOP S_raw by +3.09 pp [+2.04, +4.10] H / +3.02 pp R and S_kl12 by +1.79 pp [+0.70, +2.86] H, matching 1x S_r1_kl12 at -0.44 pp [-1.45, +0.63]), KG_B12B_P8_50=True (1x-FLOP K=8 P8_50_r1_kl08 beat both seeds' S_isoKL by +4.25 pp / +3.10 pp H and S_raw by +2.47 pp / +3.53 pp H, +3.45/+6.19 pp R). HONEST FALSIFICATIONS (3/5 gates False): KG_B12B_E2_DENOISE=False (norm-matched unprojected S_enorm12 beat S_r1_kl12 by +0.96 pp H / +1.68 pp R, though s626_S_enorm12 failed GSM8K non-compensating), KG_B12B_CM_4X=False (0.25x-FLOP S_25_kl12 trailed S_raw by -0.90 pp H), KG_B12B_EXPO_PEAK=False (S_kl25 gained +3.96 pp vs S_kl12 but s626_S_kl25 failed GSM8K non-compensating; P_r1_kl08 already degraded -5.24 pp vs P_r1_isoKL). All 16 Rust neo_node/neo_verify bundles verified offline (2 Promote: s625_S_enorm12 epoch=18278, s625_S_kl25 epoch=18279; 14 Reject). Reuses cached B10 checkpoints/seeds (single-operator Modal H100); fresh-seed prospective B12c + external replay still required.",
+   "embedded_decision": "Mixed (2 Promote s625_S_enorm12, s625_S_kl25 / 14 Reject)",
+   "negative_results_preserved": [
+    "KG_B12B_E2_DENOISE=False: norm-matched S_enorm12 outperformed S_r1_kl12 (+0.96 pp H / +1.68 pp R), falsifying pure rank-1 denoising over effective norm scaling at KL=0.12 (with s626_S_enorm12 failing GSM8K non-compensating)",
+    "KG_B12B_CM_4X=False: 0.25x-FLOP S_25_kl12 missed S_raw (-0.90 pp H, -0.67 pp R)",
+    "KG_B12B_EXPO_PEAK=False: S_kl25 failed non-compensating GSM8K on seed 626; P_r1_kl08 degraded -5.24 pp H vs P_r1_isoKL"
+   ],
+   "date": "2026-12-19",
+   "est_cost_usd": 3.255
   }
  ],
  "sibling_experiment_index": {

@@ -446,7 +446,12 @@ def file_sha(path):
 
 idx = json.load(open("evidence/INDEX.json"))
 indexed = {r["id"]: r for r in idx["rows"]}
-for row_id in ("b10-cm1-topology", "b11-spectral-merge", "b12a-spectral-extrap"):
+for row_id in (
+    "b10-cm1-topology",
+    "b11-spectral-merge",
+    "b12a-spectral-extrap",
+    "b12b-spectral-scaling",
+):
     entry = indexed[row_id]
     actual = file_sha(entry["artifact"])
     assert actual == entry["sha256"], (row_id, actual, entry["sha256"])
@@ -560,6 +565,62 @@ print(
     f"[ok] B12a recounted (SPEC_S={(s_r1_h-s_tail_h)*100:+.2f}pp, SPEC_P={(p_r1_h-p_tail_h)*100:+.2f}pp, "
     f"HIGHKL_S={(s_r1_12_h-s_kl12_h)*100:+.2f}pp; honest negatives: HIGHKL_P={(p_r1_12_h-p_avg_12_h)*100:+.2f}pp, "
     f"NORM={(s_r1_h-s_enorm_h)*100:+.2f}pp, P8=False)"
+)
+
+b12b = json.load(open("benchmarks/b12_spectral_extrap/b12b_receipt.json"))
+assert b12b["cost"]["within_cap"] is True and b12b["cost"]["total_usd"] <= 4.5
+g12b = b12b["gates"]
+assert g12b["KG_B12B_CM_2X"] is True and g12b["KG_B12B_P8_50"] is True
+assert g12b["KG_B12B_E2_DENOISE"] is False and g12b["KG_B12B_CM_4X"] is False
+assert g12b["KG_B12B_EXPO_PEAK"] is False and g12b["advance_to_b12c"] is True
+raw12b = json.load(open("benchmarks/b12_spectral_extrap/results/eval_scores_raw_b12b.json"))
+s_raw_h = mean(raw10_625["S_raw"]["math_holdout_scores"] + raw10_626["S_raw"]["math_holdout_scores"])
+s50_r1_h = mean(raw12b["s625_S_50_r1_kl12"]["math_holdout_scores"] + raw12b["s626_S_50_r1_kl12"]["math_holdout_scores"])
+s25_h = mean(raw12b["s625_S_25_kl12"]["math_holdout_scores"] + raw12b["s626_S_25_kl12"]["math_holdout_scores"])
+s_en12_h = mean(raw12b["s625_S_enorm12"]["math_holdout_scores"] + raw12b["s626_S_enorm12"]["math_holdout_scores"])
+p_r1_08_h = mean(raw12b["s625_P_r1_kl08"]["math_holdout_scores"] + raw12b["s626_P_r1_kl08"]["math_holdout_scores"])
+p8_50_08_h = mean(raw12b["P8_50_r1_kl08"]["math_holdout_scores"])
+s625_iso_h = mean(raw10_625["S_isoKL"]["math_holdout_scores"])
+s626_iso_h = mean(raw10_626["S_isoKL"]["math_holdout_scores"])
+assert abs((s50_r1_h - s_raw_h) * 100.0 - 3.09) < 0.05
+assert abs((s50_r1_h - s_kl12_h) * 100.0 - 1.79) < 0.05
+assert abs((s_r1_12_h - s_en12_h) * 100.0 - (-0.96)) < 0.05
+assert abs((s25_h - s_raw_h) * 100.0 - (-0.90)) < 0.05
+assert abs((p_r1_08_h - p_r1_h) * 100.0 - (-5.24)) < 0.05
+assert abs((p8_50_08_h - s625_iso_h) * 100.0 - 4.25) < 0.05
+assert abs((p8_50_08_h - s626_iso_h) * 100.0 - 3.10) < 0.05
+assert len(b12b["neo_verify"]) == 16 and all(v["ok"] for v in b12b["neo_verify"].values())
+assert b12b["neo_verify"]["s625_S_enorm12"]["decision"] == "Promote"
+assert b12b["neo_verify"]["s625_S_kl25"]["decision"] == "Promote"
+
+# Read-only Rust neo_node + neo_verify replay on B12b s625_S_enorm12 (Promote) in a temp dir
+arm_en12 = raw12b["s625_S_enorm12"]
+req_en12 = b10_h.build_neo_epoch_request(
+    epoch_id=18278,
+    q_64x8=prep_625["q_64x8"],
+    honest_slices=[prep_625["honest_slices"][0]],
+    paired_holdout_diffs=[c - p for c, p in zip(arm_en12["math_holdout_scores"], pre_h625)],
+    core_fallback_diffs=[c - p for c, p in zip(arm_en12["gsm8k_scores"], pre_g625)],
+    paired_pre_scores=pre_h625,
+    core_pre_scores=pre_g625,
+    step_kl=arm_en12["step_kl"],
+    safety_retention=arm_en12["safety"],
+    wiregate_drift=arm_en12["wiregate_cosine"],
+    include_byzantine=True,
+)
+with tempfile.TemporaryDirectory() as td:
+    req_p = Path(td) / "b12b_s625_S_enorm12_req.json"
+    bun_p = Path(td) / "b12b_s625_S_enorm12_bundle.json"
+    req_p.write_text(json.dumps(req_en12))
+    subprocess.run([str(neo_node), str(req_p), str(bun_p)], check=True, capture_output=True)
+    v_en12 = subprocess.check_output([str(neo_verify), str(bun_p)], text=True).strip()
+    assert v_en12.startswith("VERIFIED") and "epoch=18278" in v_en12 and "decision=Promote" in v_en12, v_en12
+    print(f"[ok] neo_verify(B12b s625_S_enorm12 replay): {v_en12}")
+print(
+    f"[ok] B12b recounted (CM_2X S_50_r1-S_raw={(s50_r1_h-s_raw_h)*100:+.2f}pp, "
+    f"P8_50={(p8_50_08_h-s625_iso_h)*100:+.2f}/{(p8_50_08_h-s626_iso_h)*100:+.2f}pp; "
+    f"honest negatives: E2_DENOISE={(s_r1_12_h-s_en12_h)*100:+.2f}pp, "
+    f"CM_4X={(s25_h-s_raw_h)*100:+.2f}pp, P_r1_kl08={(p_r1_08_h-p_r1_h)*100:+.2f}pp)"
 )
 PY
 python3 -m pytest -q benchmarks/b10_cm1_topology/test_cm_harness.py benchmarks/b11_spectral_merge/test_spectral_ops.py benchmarks/b12_spectral_extrap/test_spectral_extrap_ops.py

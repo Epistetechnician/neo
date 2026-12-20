@@ -1,4 +1,4 @@
-"""B12b-Long on Modal (`episte2001`): zero-retraining `max_tokens=1024/512` diagnostic eval.
+"""B12b-Long on Modal (`episte2001`): zero-retraining `max_tokens=1024/512` truncation eval.
 
 Re-scores 12 cached B10/B12a/B12b arms on identical prompts (`holdout n=1000`, `reserve n=319`,
 `gsm_eval n=300`, `n=4`, `temp=0.7`, `top_p=0.95`) with `max_tokens=1024` (MATH) and `512` (GSM8K),
@@ -507,9 +507,9 @@ def score_batch_vllm_long(batch_name: str, arm_names: list[str]) -> dict[str, An
             f"H={100 * dh['mean']:.2f}% (p4={100 * dh['pass_at_4']:.1f}% "
             f"tok={dh['mean_tokens']:.0f} p90={dh['p90_tokens']:.0f} "
             f"tr={100 * dh['trunc_rate']:.1f}% rep={100 * dh['rep_loop_rate']:.1f}%) "
-            f"R={100 * dr['mean']:.2f}% G={100 * dg['mean']:.2f}% (tok={dg['mean_tokens']:.0f} "
-            f"tr={100 * dg['trunc_rate']:.1f}%) mat={t_mat:.1f}s "
-            f"load={raw['load_s']:.1f}s gen={raw['gen_s']:.1f}s",
+            f"R={100 * dr['mean']:.2f}% G={100 * dg['mean']:.2f}% "
+            f"(tok={dg['mean_tokens']:.0f} tr={100 * dg['trunc_rate']:.1f}%) "
+            f"mat={t_mat:.1f}s load={raw['load_s']:.1f}s gen={raw['gen_s']:.1f}s",
             flush=True,
         )
         scored[arm] = {k: v for k, v in res.items() if not k.endswith("_scores")}
@@ -549,6 +549,52 @@ def main(mode: str = "eval_only"):
         (res_dir / "eval_prep_b12b_long.json").write_text(json.dumps(art["prep"], indent=2))
         (res_dir / "eval_scores_raw_b12b_long.json").write_text(json.dumps(art["scores"]))
         print(f"Fetched {len(art['scores'])} B12b-Long arms")
+        return
+
+    if mode == "complete_missing":
+        h0 = score_batch_vllm_long.spawn("b2", ["s626_P_r1_kl08"])
+        h1 = score_batch_vllm_long.spawn("b3", ["s626_P_r1_kl12"])
+        r0 = h0.get()
+        r1 = h1.get()
+        art = fetch_b12b_long_artifacts.remote()
+        if art["prep"]:
+            (res_dir / "eval_prep_b12b_long.json").write_text(json.dumps(art["prep"], indent=2))
+        (res_dir / "eval_scores_raw_b12b_long.json").write_text(json.dumps(art["scores"]))
+        cost_path = res_dir / "run_cost_b12b_long.json"
+        prev = (
+            json.loads(cost_path.read_text())
+            if cost_path.exists()
+            else {"batches": [], "prep_usd": 0.0}
+        )
+        batches = list(prev.get("batches", [])) + [
+            {
+                "batch": r["batch"],
+                "wall_s": r["wall_s"],
+                "usd": r["usd"],
+                "budget_stopped": r["budget_stopped"],
+                "skipped": r["skipped"],
+            }
+            for r in (r0, r1)
+        ]
+        eval_usd = float(sum(b["usd"] for b in batches))
+        cost = {
+            "prep_usd": float(prev.get("prep_usd", 0.0)),
+            "eval_usd": eval_usd,
+            "total_usd": float(prev.get("prep_usd", 0.0)) + eval_usd,
+            "within_cap": bool(eval_usd <= B12B_LONG_BUDGET_CAP_USD),
+            "cap_usd": B12B_LONG_BUDGET_CAP_USD,
+            "per_batch_cap_usd": PER_BATCH_CAP_USD,
+            "batches": batches,
+            "n_arms_scored": len(art["scores"]),
+            "arms_scored": sorted(art["scores"].keys()),
+        }
+        cost_path.write_text(json.dumps(cost, indent=2))
+        print(
+            f"B12b-Long completion done: +${float(r0['usd']) + float(r1['usd']):.4f}, "
+            f"total=${eval_usd:.4f} (n={len(art['scores'])}/12)"
+        )
+        if r0["skipped"] or r1["skipped"]:
+            print("SKIPPED by budget guard:", r0["skipped"] + r1["skipped"])
         return
 
     h0 = score_batch_vllm_long.spawn("b0", BATCH_0)

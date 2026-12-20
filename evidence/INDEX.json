@@ -292,6 +292,23 @@
    ],
    "date": "2026-12-20",
    "est_cost_usd": 5.317
+  },
+  {
+   "id": "b13-loop-ablation",
+   "artifact": "benchmarks/b13_loop_ablation/b13_loop_ablation_receipt.json",
+   "sha256": "25aa904c2baf73dc2288e105684583a72a9b63ebdf13abf14a79709937aa5d3e",
+   "preregistration": "benchmarks/b13_loop_ablation/PREREGISTRATION_B13.md",
+   "claim_ceiling": "MachineAttestedReproduction",
+   "scope_note": "Preregistered B13 nullspace-safe rank-1 MLP loop-direction ablation (train-only extraction, matched-norm random control, 1024/512 tok vLLM eval, $2.976 receipt-timed within $3.50 cap; Modal metered $1.989 episte2001 prep/retries + $2.136 chromocadaceus single-container persistent-vLLM eval_single with in-place mlp.down_proj swap and max_readback_err=0.0, cleanly stopping under $3.00 remaining chromocadaceus balance with 4/6 priority arms scored). 0/5 gates passed (KG_B13_PAR_RESCUE, KG_B13_PAR_HIGHKL, KG_B13_SEQ_RESCUE, KG_B13_BEATS_SRAW, KG_B13_CROSS_SEED_MECHANISM all False; complete_6_arms=False; skipped s626_P_r1_kl08_rand and s626_P_r1_kl12_ablate after primary parallel arm regressed). Held-out results: s626_P_r1_kl08_ablate REGRESSED vs unedited (-1.33 pp [-2.42, -0.22] H to 35.20%, rep-loop +3.65 pp WORSE to 62.53%, trunc 94.30%, pass@4 62.2%); s625_S_r1_kl12_ablate moved sub-threshold (+0.68 pp [-0.27, +1.62] H to 52.03%, rep-loop -1.10 pp to 39.93%, GSM8K 74.58% still -3.50 pp below s625_S_raw; edged matched-norm s625_S_r1_kl12_rand 50.93% by +1.10 pp [+0.12, +2.07] H / -1.50 pp rep, indicating a real but tiny non-random mid-layer signal); s626_S_50_r1_kl12_ablate moved sub-threshold (+0.80 pp [-0.25, +1.85] H to 51.85%, rep-loop -2.35 pp to 14.90%, GSM8K +2.17 pp to 77.25%, still -3.20 pp [-4.78, -1.67] H / -4.70 pp R below s626_S_raw). All 4 scored arms passed non-compensating bounds (safety=1.0, wg>=0.99994, cum_KL<=0.00615, leak_fp32<=1.15e-13, leak_bf16<=4.18e-07) and offline Rust neo_node/neo_verify replay (4/4 ok=True, decision=Reject, leak<=2.204e-33). Single-operator Modal H100 run; not externally replicated.",
+   "embedded_decision": "Reject (4/4 scored arms; 0/5 preregistered gates; negative result falsifying rank-1 MLP down_proj ablation as a loop-collapse stabilizer)",
+   "negative_results_preserved": [
+    "KG_B13_PAR_RESCUE=False: s626_P_r1_kl08_ablate regressed vs unedited (-1.33 pp [-2.42, -0.22] H, rep-loop +3.65 pp worse to 62.53%, pass@4 65.1% -> 62.2%)",
+    "KG_B13_SEQ_RESCUE=False: s625_S_r1_kl12_ablate moved only +0.68 pp [-0.27, +1.62] H and -1.10 pp rep-loop (far short of -15 pp gate; GSM8K still -3.50 pp vs s625_S_raw)",
+    "KG_B13_BEATS_SRAW=False: s626_S_50_r1_kl12_ablate moved +0.80 pp [-0.25, +1.85] H and remained -3.20 pp [-4.78, -1.67] H / -4.70 pp R below s626_S_raw",
+    "KG_B13_PAR_HIGHKL=False & KG_B13_CROSS_SEED_MECHANISM=False: complete_6_arms=False (budget guard stopped after 4/6 priority arms at $2.136 metered under $3.00 chromocadaceus balance)"
+   ],
+   "date": "2026-12-20",
+   "est_cost_usd": 2.976
   }
  ],
  "sibling_experiment_index": {

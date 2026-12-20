@@ -1,0 +1,31 @@
+{
+  "benchmark": "b13_loop_ablation",
+  "mode": "eval_single",
+  "gpu_name": "NVIDIA H100 80GB HBM3",
+  "prep_usd": 0.7677688251718612,
+  "eval_usd": 2.20837185369472,
+  "total_usd": 2.976140678866581,
+  "within_cap": true,
+  "cap_usd": 3.5,
+  "eval_budget_cap_usd": 2.65,
+  "all_in_rate_usd_per_s": 0.00128,
+  "batches": [
+    {
+      "batch": "single",
+      "wall_s": 1725.290510699,
+      "usd": 2.20837185369472,
+      "budget_stopped": true,
+      "skipped": [
+        "s626_P_r1_kl08_rand",
+        "s626_P_r1_kl12_ablate"
+      ]
+    }
+  ],
+  "n_arms_scored": 4,
+  "arms_scored": [
+    "s625_S_r1_kl12_ablate",
+    "s625_S_r1_kl12_rand",
+    "s626_P_r1_kl08_ablate",
+    "s626_S_50_r1_kl12_ablate"
+  ]
+}

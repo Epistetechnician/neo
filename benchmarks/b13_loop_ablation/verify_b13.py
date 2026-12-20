@@ -173,8 +173,8 @@ def main() -> None:
 
     # Offline Rust neo_node + neo_verify replay for all scored B13 arms.
     b10_pre = {
-        "625": json.loads((B10_DIR / "results" / "seed_625_eval_prep.json").read_text()),
-        "626": json.loads((B10_DIR / "results" / "seed_626_eval_prep.json").read_text()),
+        "625": json.loads((B10_DIR / "results" / "seed_625" / "eval_prep.json").read_text()),
+        "626": json.loads((B10_DIR / "results" / "seed_626" / "eval_prep.json").read_text()),
     }
     neo_node = REPO / "target" / "release" / "neo_node"
     neo_verify = REPO / "target" / "release" / "neo_verify"

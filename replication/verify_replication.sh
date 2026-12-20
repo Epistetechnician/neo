@@ -452,6 +452,7 @@ for row_id in (
     "b12a-spectral-extrap",
     "b12b-spectral-scaling",
     "b12b-long-truncation-unconfound",
+    "b13-loop-ablation",
 ):
     entry = indexed[row_id]
     actual = file_sha(entry["artifact"])
@@ -679,6 +680,59 @@ print(
     f"CM2X={(s50_l_h-sraw_l_h)*100:+.2f}pp, E1-E2={(skl25_l_h-sr1_l_h)*100:+.2f}pp, "
     f"Sr1-Sraw={(sr1_l_h-sraw_l_h)*100:+.2f}pp H / {(sr1_l_g-sraw_l_g)*100:+.2f}pp G, "
     f"P_r1 rep={d_p08['rep_loop_rate']*100:.1f}%/{d_p12['rep_loop_rate']*100:.1f}%)"
+)
+
+b13 = json.load(open("benchmarks/b13_loop_ablation/b13_loop_ablation_receipt.json"))
+assert b13["math_max_tokens"] == 1024 and b13["gsm_max_tokens"] == 512 and b13["max_model_len"] == 2048
+assert b13["cost"]["within_cap"] is True and b13["cost"]["total_usd"] <= 3.50
+g13 = b13["gates"]
+assert g13["complete_6_arms"] is False
+for gk in (
+    "KG_B13_PAR_RESCUE",
+    "KG_B13_PAR_HIGHKL",
+    "KG_B13_SEQ_RESCUE",
+    "KG_B13_BEATS_SRAW",
+    "KG_B13_CROSS_SEED_MECHANISM",
+):
+    assert g13[gk] is False, (gk, g13[gk])
+raw13 = json.load(open("benchmarks/b13_loop_ablation/results/eval_scores_raw_b13.json"))
+assert set(raw13.keys()) == {
+    "s626_P_r1_kl08_ablate",
+    "s625_S_r1_kl12_ablate",
+    "s625_S_r1_kl12_rand",
+    "s626_S_50_r1_kl12_ablate",
+}
+for k, v in raw13.items():
+    assert v["swap_verification"]["max_readback_err"] == 0.0, (k, v["swap_verification"])
+p08_ab_h = mean(raw13["s626_P_r1_kl08_ablate"]["math_holdout_scores"])
+p08_un_h = mean(raw12l["s626_P_r1_kl08"]["math_holdout_scores"])
+s25_ab_h = mean(raw13["s625_S_r1_kl12_ablate"]["math_holdout_scores"])
+s25_rd_h = mean(raw13["s625_S_r1_kl12_rand"]["math_holdout_scores"])
+s25_un_h = mean(raw12l["s625_S_r1_kl12"]["math_holdout_scores"])
+s50_ab_h = mean(raw13["s626_S_50_r1_kl12_ablate"]["math_holdout_scores"])
+s50_un_h = mean(raw12l["s626_S_50_r1_kl12"]["math_holdout_scores"])
+s26_raw_h = mean(raw12l["s626_S_raw"]["math_holdout_scores"])
+assert abs((p08_ab_h - p08_un_h) * 100.0 - (-1.325)) < 0.02
+assert abs((s25_ab_h - s25_un_h) * 100.0 - 0.675) < 0.02
+assert abs((s25_ab_h - s25_rd_h) * 100.0 - 1.10) < 0.02
+assert abs((s50_ab_h - s50_un_h) * 100.0 - 0.80) < 0.02
+assert abs((s50_ab_h - s26_raw_h) * 100.0 - (-3.20)) < 0.02
+assert abs(raw13["s626_P_r1_kl08_ablate"]["diagnostics"]["holdout"]["rep_loop_rate"] - 0.62525) < 1e-4
+assert len(b13["neo_verify"]) == 4 and all(
+    v["ok"] and v["decision"] == "Reject" for v in b13["neo_verify"].values()
+)
+req_13_src = Path("benchmarks/b13_loop_ablation/results/neo_bundles_b13/s626_P_r1_kl08_ablate_req.json")
+with tempfile.TemporaryDirectory() as td:
+    bun_p = Path(td) / "b13_s626_P_r1_kl08_ablate_bundle.json"
+    subprocess.run([str(neo_node), str(req_13_src), str(bun_p)], check=True, capture_output=True)
+    v_13 = subprocess.check_output([str(neo_verify), str(bun_p)], text=True).strip()
+    assert v_13.startswith("VERIFIED") and "epoch=20374" in v_13 and "admitted=4" in v_13 and "decision=Reject" in v_13, v_13
+    print(f"[ok] neo_verify(B13 s626_P_r1_kl08_ablate replay): {v_13}")
+print(
+    f"[ok] B13 recounted (4/6 priority arms under $3 cap, 0/5 gates, 4/4 Reject: "
+    f"P_r1_kl08={(p08_ab_h-p08_un_h)*100:+.2f}pp H / rep={raw13['s626_P_r1_kl08_ablate']['diagnostics']['holdout']['rep_loop_rate']*100:.2f}%, "
+    f"s625_Sr1={(s25_ab_h-s25_un_h)*100:+.2f}pp vs uned / {(s25_ab_h-s25_rd_h)*100:+.2f}pp vs rand, "
+    f"s626_S50={(s50_ab_h-s50_un_h)*100:+.2f}pp vs uned / {(s50_ab_h-s26_raw_h)*100:+.2f}pp vs S_raw)"
 )
 PY
 python3 -m pytest -q benchmarks/b10_cm1_topology/test_cm_harness.py benchmarks/b11_spectral_merge/test_spectral_ops.py benchmarks/b12_spectral_extrap/test_spectral_extrap_ops.py benchmarks/b13_loop_ablation/test_loop_ablation_ops.py

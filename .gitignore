@@ -45,7 +45,7 @@ benchmarks/b11_spectral_merge/results/neo_bundles/
 benchmarks/b12_spectral_extrap/results/neo_bundles/
 benchmarks/b12_spectral_extrap/results/neo_bundles_b12b/
 benchmarks/b12_spectral_extrap/results/neo_bundles_b12b_long/neo_bundle_*.json
-benchmarks/b13_loop_ablation/results/neo_bundles_b13/
+benchmarks/b13_loop_ablation/results/neo_bundles_b13/*_bundle.json
 
 # LaTeX build artifacts
 paper/*.aux

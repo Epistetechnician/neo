@@ -65,6 +65,7 @@ if modal.is_local():
             vllm_image = _img
 
 hf_vol = modal.Volume.from_name("neo-8b-hf-cache", create_if_missing=True)
+hf_model_vol = modal.Volume.from_name("neo-hf-cache", create_if_missing=True)
 da_vol = modal.Volume.from_name("neo-wan-delta-av", create_if_missing=True)
 
 MODEL_ID = "Qwen/Qwen3-8B-Base"
@@ -77,12 +78,26 @@ EXPECTED_Q_SHA = "76cb5eb4760cfeb4c2aa299272da0aa0223fa3ef0085dbee713cb9414c8cc2
 EXPECTED_A_SHA = "97efe9b39764a790bc048e2671e67103db3c2492e61638db12d3cb7f1005526c"
 
 H100_USD_PER_HR = 3.95
+# Conservative all-in H100 metered rate (GPU $0.001192/s + CPU/RAM/overhead buffer).
+ALL_IN_H100_USD_PER_S = 0.00128
 HARD_CAP_USD = 3.50
 PER_BATCH_CAP_USD = 1.45
+SINGLE_EVAL_CAP_USD = 2.65
 MAX_MODEL_LEN = 2048
 MATH_MAX_TOKENS = 1024
 GSM_MAX_TOKENS = 512
 ARM_TIMEOUT_S = 900
+
+# Fixed non-adaptive priority order + unedited B12b-Long total output tokens (n=4, 1619 prompts)
+# for live-throughput-calibrated budget guarding in single-container persistent vLLM mode.
+SINGLE_CONTAINER_ARM_ORDER: list[tuple[str, float, float]] = [
+    ("s626_P_r1_kl08_ablate", 450.0, 5_150_000.0),
+    ("s625_S_r1_kl12_ablate", 350.0, 3_660_000.0),
+    ("s626_S_50_r1_kl12_ablate", 290.0, 3_120_000.0),
+    ("s625_S_r1_kl12_rand", 350.0, 3_660_000.0),
+    ("s626_P_r1_kl08_rand", 450.0, 5_150_000.0),
+    ("s626_P_r1_kl12_ablate", 470.0, 5_480_000.0),
+]
 
 BATCH_0 = [
     "s626_P_r1_kl08_ablate",
@@ -1136,8 +1151,378 @@ def eval_batch_b13(
     )
 
 
+@app.function(
+    image=vllm_image,
+    gpu="H100",
+    timeout=3600,
+    scaledown_window=2,
+    volumes={"/hf_cache": hf_model_vol, "/hf_ds": hf_vol, "/da": da_vol},
+)
+def eval_all_b13_single(
+    budget_cap_usd: float = SINGLE_EVAL_CAP_USD,
+    arm_order: list[str] | None = None,
+) -> dict[str, Any]:
+    """Single-container persistent vLLM eval with in-place mlp.down_proj swapping.
+
+    Eliminates 5/6 cold vLLM reloads, all 16 GB disk materializations, and 60s idle
+    keepalive charges while remaining bit-for-bit identical in BF16 weights and
+    SamplingParams to B12b-Long's subprocess worker.
+    """
+    t0 = time.monotonic()
+    os.environ["HF_HOME"] = "/hf_cache"
+    os.environ["HF_HUB_CACHE"] = "/hf_cache/hub"
+    os.environ["HF_DATASETS_CACHE"] = "/hf_ds/datasets"
+    os.environ["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
+
+    sys.path.insert(0, "/root")
+    import modal_b12_extrap as b12
+    import modal_b12b_long as b12l
+    import numpy as np
+    import torch
+    from safetensors import safe_open
+    from vllm import LLM, SamplingParams
+
+    da_vol.reload()
+    hf_model_vol.reload()
+    hf_vol.reload()
+
+    gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "unknown"
+    prep = json.loads(Path(f"{B13_DA}/eval_prep_b13.json").read_text())
+    assert prep["q_621_sha256"] == EXPECTED_Q_SHA and prep["lora_a_sha256"] == EXPECTED_A_SHA
+
+    scores_dir = Path(f"{B13_DA}/scores")
+    scores_dir.mkdir(parents=True, exist_ok=True)
+
+    nom_map = {n: (s, tok) for n, s, tok in SINGLE_CONTAINER_ARM_ORDER}
+    default_order = [n for n, _, _ in SINGLE_CONTAINER_ARM_ORDER]
+    ordered_names = arm_order if arm_order is not None else default_order
+
+    # Fast-exit without even booting vLLM if every requested arm is already cached.
+    results: dict[str, Any] = {}
+    pending: list[str] = []
+    for name in ordered_names:
+        arm_cache = scores_dir / f"{name}.json"
+        if arm_cache.exists():
+            res = json.loads(arm_cache.read_text())
+            results[name] = res
+            print(
+                f"[single] {name:26s} (cached) H={100 * res['math_holdout_mean']:.2f}% "
+                f"R={100 * res['math_reserve_mean']:.2f}% G={100 * res['gsm8k_mean']:.2f}%",
+                flush=True,
+            )
+        else:
+            pending.append(name)
+
+    if not pending:
+        wall_s = time.monotonic() - t0
+        return _json_clean(
+            {
+                "batch_tag": "single",
+                "gpu_name": gpu_name,
+                "wall_s": float(wall_s),
+                "usd": float(wall_s * ALL_IN_H100_USD_PER_S),
+                "usd_h100_legacy_rate": float((wall_s / 3600.0) * H100_USD_PER_HR),
+                "budget_stopped": False,
+                "skipped": [],
+                "results": results,
+            }
+        )
+
+    splits_all = b12.load_calib_and_eval_prompts()
+    splits = {k: splits_all[k] for k in ("holdout", "reserve", "gsm_eval")}
+    holdout_p = [x["prompt"] for x in splits["holdout"]]
+    reserve_p = [x["prompt"] for x in splits["reserve"]]
+    gsm_p = [x["prompt"] for x in splits["gsm_eval"]]
+    n_h, n_r, n_g = len(holdout_p), len(reserve_p), len(gsm_p)
+    all_prompts = holdout_p + reserve_p + gsm_p
+    base_dir = b12._resolve_hf_snapshot()
+
+    # Load base mlp.down_proj + delta_618_mean once into host fp32 (~7.25 GB RAM).
+    t_prep = time.monotonic()
+    idx = json.loads((base_dir / "model.safetensors.index.json").read_text())["weight_map"]
+    shard_to_layers: dict[str, list[tuple[str, int]]] = {}
+    for li in range(36):
+        tk = f"model.layers.{li}.mlp.down_proj.weight"
+        shard_to_layers.setdefault(idx[tk], []).append((tk, li))
+
+    delta_mm = np.load(DELTA_618_PATH, mmap_mode="r")
+    w618_fp32: dict[int, torch.Tensor] = {}
+    for shard_name, items in shard_to_layers.items():
+        with safe_open(str(base_dir / shard_name), framework="pt", device="cpu") as f:
+            for tk, li in items:
+                w_base = f.get_tensor(tk).float()
+                w618_fp32[li] = w_base + torch.from_numpy(np.array(delta_mm[li], dtype=np.float32))
+    lora_a = torch.load(LORA_A_PATH, map_location="cpu", weights_only=True)
+    host_prep_s = time.monotonic() - t_prep
+
+    # Boot persistent vLLM ONCE directly from cached local Qwen3-8B-Base snapshot.
+    t_load0 = time.monotonic()
+    llm = LLM(
+        model=str(base_dir),
+        dtype="bfloat16",
+        max_model_len=MAX_MODEL_LEN,
+        gpu_memory_utilization=0.95,
+        enforce_eager=False,
+        seed=6190,
+        trust_remote_code=True,
+    )
+    load_s = time.monotonic() - t_load0
+
+    tok = llm.get_tokenizer()
+    max_prompt_tokens: dict[str, int] = {}
+    for k, prompts_k, cap in (
+        ("holdout", holdout_p, MATH_MAX_TOKENS),
+        ("reserve", reserve_p, MATH_MAX_TOKENS),
+        ("gsm_eval", gsm_p, GSM_MAX_TOKENS),
+    ):
+        mx = max((len(tok.encode(p, add_special_tokens=True)) for p in prompts_k), default=0)
+        max_prompt_tokens[k] = mx
+        if mx + cap > MAX_MODEL_LEN:
+            raise RuntimeError(f"Prompt len {mx} + max_tokens {cap} > {MAX_MODEL_LEN} on {k}")
+
+    sp_h = SamplingParams(
+        n=4, temperature=0.7, top_p=0.95, max_tokens=MATH_MAX_TOKENS, seed=6190
+    )
+    sp_r = SamplingParams(
+        n=4, temperature=0.7, top_p=0.95, max_tokens=MATH_MAX_TOKENS, seed=6191
+    )
+    sp_g = SamplingParams(
+        n=4, temperature=0.7, top_p=0.95, max_tokens=GSM_MAX_TOKENS, seed=6192
+    )
+    all_sp = [sp_h] * n_h + [sp_r] * n_r + [sp_g] * n_g
+
+    print(
+        f"[single] READY gpu={gpu_name} host_prep={host_prep_s:.1f}s vllm_load={load_s:.1f}s "
+        f"max_prompt_tokens={max_prompt_tokens} pending={len(pending)} cap=${budget_cap_usd:.2f}",
+        flush=True,
+    )
+
+    def _apply_model(fn: Any) -> Any:
+        if hasattr(llm, "apply_model"):
+            return llm.apply_model(fn)
+        return fn(llm.llm_engine.model_executor.driver_worker.model_runner.model)
+
+    # Capture initial base L0 + L5 + L18 slices for hard swap verification.
+    def _capture_base(model: Any) -> dict[int, list[float]]:
+        layers = model.model.layers
+        return {
+            li: layers[li].mlp.down_proj.weight.data[0, :16].float().cpu().tolist()
+            for li in (0, 5, 18, 21)
+        }
+
+    cap_res = _apply_model(_capture_base)
+    base_slices: dict[int, list[float]] = cap_res[0] if isinstance(cap_res, list) else cap_res
+    prev_slices: dict[int, list[float]] = dict(base_slices)
+
+    max_wall_s = float(budget_cap_usd) / ALL_IN_H100_USD_PER_S
+    observed_tps: list[float] = []
+    skipped: list[str] = []
+    budget_stopped = False
+
+    for name in pending:
+        elapsed_s = time.monotonic() - t0
+        nom_s, nom_tok = nom_map.get(name, (420.0, 4_500_000.0))
+        if observed_tps:
+            med_tps = float(np.median(observed_tps))
+            est_arm_s = max(180.0, (nom_tok / max(med_tps, 1000.0)) * 1.12 + 12.0)
+        else:
+            est_arm_s = nom_s
+
+        if results and (elapsed_s + est_arm_s > max_wall_s):
+            spent_usd = elapsed_s * ALL_IN_H100_USD_PER_S
+            print(
+                f"[single] BUDGET GUARD: elapsed={elapsed_s:.1f}s (${spent_usd:.3f}) "
+                f"+ est={est_arm_s:.1f}s > cap={max_wall_s:.1f}s (${budget_cap_usd:.2f}); "
+                f"skipping {name}",
+                flush=True,
+            )
+            skipped.append(name)
+            budget_stopped = True
+            continue
+
+        meta = prep["arms"][name]
+        t_swap0 = time.monotonic()
+        lora_b = torch.load(meta["b_path"], map_location="cpu", weights_only=True)
+        edit = torch.load(meta["edit_path"], map_location="cpu", weights_only=True)
+        edit_u, edit_v = edit["u"], edit["v"]
+        alpha = float(meta["alpha"])
+        edit_check_li = sorted(int(k) for k in edit_u.keys())[0]
+
+        w_arm_bf16: dict[int, torch.Tensor] = {}
+        for li in range(36):
+            dw = alpha * (lora_b[li].float() @ lora_a[li].float())
+            if li in edit_u:
+                dw = dw + (edit_u[li].float() @ edit_v[li].float().T)
+            w_arm_bf16[li] = (w618_fp32[li] + dw).to(torch.bfloat16)
+
+        def _swap_weights(
+            model: Any,
+            _w: dict[int, torch.Tensor] = w_arm_bf16,
+            _eli: int = edit_check_li,
+        ) -> dict[str, Any]:
+            layers = model.model.layers
+            assert len(layers) == 36, f"expected 36 layers, got {len(layers)}"
+            max_err = 0.0
+            for li, layer in enumerate(layers):
+                param = layer.mlp.down_proj.weight
+                assert tuple(param.shape) == (4096, 12288), f"bad shape {param.shape}"
+                assert param.dtype == torch.bfloat16, f"bad dtype {param.dtype}"
+                ptr_before = param.data_ptr()
+                param.data.copy_(_w[li], non_blocking=False)
+                assert param.data_ptr() == ptr_before, "data_ptr moved during in-place swap!"
+                if li in (0, _eli, 35):
+                    rb = param.data[0, :16].float().cpu()
+                    err = float((rb - _w[li][0, :16].float()).abs().max().item())
+                    max_err = max(max_err, err)
+            torch.cuda.synchronize()
+            now_slices = {
+                li: layers[li].mlp.down_proj.weight.data[0, :16].float().cpu().tolist()
+                for li in (0, 5, 18, 21)
+            }
+            return {"max_readback_err": max_err, "now_slices": now_slices}
+
+        sw_res = _apply_model(_swap_weights)
+        sw = sw_res[0] if isinstance(sw_res, list) else sw_res
+        now_slices: dict[int, list[float]] = sw["now_slices"]
+        diff_vs_base = max(
+            abs(a - b)
+            for li in (0, 5, 18, 21)
+            for a, b in zip(now_slices[li], base_slices[li])
+        )
+        diff_vs_prev = max(
+            abs(a - b)
+            for li in (0, 5, 18, 21)
+            for a, b in zip(now_slices[li], prev_slices[li])
+        )
+        swap_diag = {
+            "max_readback_err": float(sw["max_readback_err"]),
+            "diff_vs_base": float(diff_vs_base),
+            "diff_vs_prev": float(diff_vs_prev),
+            "edit_check_layer": int(edit_check_li),
+        }
+        assert swap_diag["max_readback_err"] == 0.0, f"swap readback error {swap_diag}"
+        assert swap_diag["diff_vs_base"] > 1e-4, f"weights did not change vs base! {swap_diag}"
+        assert swap_diag["diff_vs_prev"] > 1e-5, f"weights did not change vs prev! {swap_diag}"
+        prev_slices = now_slices
+        w_arm_bf16.clear()
+        del lora_b, edit
+
+        if hasattr(llm, "reset_prefix_cache"):
+            reset_ok = llm.reset_prefix_cache()
+            if reset_ok is False:
+                raise RuntimeError("vLLM reset_prefix_cache() returned False")
+        swap_s = time.monotonic() - t_swap0
+
+        print(
+            f"[single] START {name:26s} swap={swap_s:.1f}s "
+            f"(elapsed={elapsed_s:.1f}s/{max_wall_s:.1f}s est={est_arm_s:.0f}s "
+            f"d_base={swap_diag['diff_vs_base']:.4f} d_prev={swap_diag['diff_vs_prev']:.4f})",
+            flush=True,
+        )
+
+        t_gen0 = time.monotonic()
+        outs = llm.generate(all_prompts, all_sp, use_tqdm=False)
+        gen_s = time.monotonic() - t_gen0
+
+        def _unpack(
+            slice_outs: list[Any],
+        ) -> tuple[list[list[str]], list[list[int]], list[list[str]]]:
+            return (
+                [[c.text for c in o.outputs] for o in slice_outs],
+                [[len(c.token_ids) for c in o.outputs] for o in slice_outs],
+                [[str(c.finish_reason) for c in o.outputs] for o in slice_outs],
+            )
+
+        h_txt, h_len, h_fr = _unpack(outs[:n_h])
+        r_txt, r_len, r_fr = _unpack(outs[n_h : n_h + n_r])
+        g_txt, g_len, g_fr = _unpack(outs[n_h + n_r :])
+
+        tot_out_tok = float(
+            sum(sum(xs) for xs in h_len)
+            + sum(sum(xs) for xs in r_len)
+            + sum(sum(xs) for xs in g_len)
+        )
+        arm_tps = tot_out_tok / max(gen_s, 1e-3)
+        observed_tps.append(arm_tps)
+
+        dh = b12l._split_diags_long(
+            h_txt, h_len, h_fr, [x["gold"] for x in splits["holdout"]], True,
+            b12.extract_boxed_answer, b12.normalize_math_answer,
+        )
+        dr = b12l._split_diags_long(
+            r_txt, r_len, r_fr, [x["gold"] for x in splits["reserve"]], True,
+            b12.extract_boxed_answer, b12.normalize_math_answer,
+        )
+        dg = b12l._split_diags_long(
+            g_txt, g_len, g_fr, [x["gold"] for x in splits["gsm_eval"]], False,
+            b12.extract_gsm8k_answer, None,
+        )
+        scored = {
+            **meta,
+            "math_max_tokens": MATH_MAX_TOKENS,
+            "gsm_max_tokens": GSM_MAX_TOKENS,
+            "max_model_len": MAX_MODEL_LEN,
+            "max_prompt_tokens": max_prompt_tokens,
+            "math_holdout_mean": dh["mean"],
+            "math_reserve_mean": dr["mean"],
+            "gsm8k_mean": dg["mean"],
+            "math_holdout_scores": dh["scores"],
+            "math_reserve_scores": dr["scores"],
+            "gsm8k_scores": dg["scores"],
+            "diagnostics": {
+                "holdout": {k: v for k, v in dh.items() if k != "scores"},
+                "reserve": {k: v for k, v in dr.items() if k != "scores"},
+                "gsm8k": {k: v for k, v in dg.items() if k != "scores"},
+            },
+            "timing_s": {
+                "swap_s": float(swap_s),
+                "vllm_gen_s": float(gen_s),
+                "out_tokens": float(tot_out_tok),
+                "tok_per_s": float(arm_tps),
+                "gpu_name": gpu_name,
+            },
+            "swap_verification": swap_diag,
+        }
+        arm_cache = scores_dir / f"{name}.json"
+        arm_cache.write_text(json.dumps(scored))
+        da_vol.commit()
+        results[name] = scored
+        now_s = time.monotonic() - t0
+        print(
+            f"[single] DONE  {name:26s} H={100 * dh['mean']:.2f}% "
+            f"(p4={100 * dh['pass_at_4']:.1f}% tok={dh['mean_tokens']:.0f} "
+            f"tr={100 * dh['trunc_rate']:.1f}% rep={100 * dh['rep_loop_rate']:.1f}% "
+            f"emp={100 * dh['empty_box_rate']:.1f}%) "
+            f"R={100 * dr['mean']:.2f}% G={100 * dg['mean']:.2f}% "
+            f"(tr={100 * dg['trunc_rate']:.1f}%) gen={gen_s:.1f}s ({arm_tps:.0f} tok/s) "
+            f"cum=${now_s * ALL_IN_H100_USD_PER_S:.3f}",
+            flush=True,
+        )
+
+    wall_s = time.monotonic() - t0
+    usd_allin = wall_s * ALL_IN_H100_USD_PER_S
+    usd_legacy = (wall_s / 3600.0) * H100_USD_PER_HR
+    print(
+        f"[single] COMPLETE gpu={gpu_name} wall={wall_s:.1f}s "
+        f"est_allin_usd=${usd_allin:.3f} scored={len(results)} skipped={skipped}",
+        flush=True,
+    )
+    return _json_clean(
+        {
+            "batch_tag": "single",
+            "gpu_name": gpu_name,
+            "wall_s": float(wall_s),
+            "usd": float(usd_allin),
+            "usd_h100_legacy_rate": float(usd_legacy),
+            "budget_stopped": budget_stopped,
+            "skipped": skipped,
+            "results": results,
+        }
+    )
+
+
 @app.local_entrypoint()
-def main(mode: str = "full") -> None:
+def main(mode: str = "full", budget_cap_usd: float = SINGLE_EVAL_CAP_USD) -> None:
     res_dir = LOCAL_B13_DIR / "results"
     res_dir.mkdir(parents=True, exist_ok=True)
     prep_path = res_dir / "eval_prep_b13.json"
@@ -1159,6 +1544,52 @@ def main(mode: str = "full") -> None:
             return
     elif prep_path.exists():
         prep_usd = float(json.loads(prep_path.read_text())["prep_usd"])
+
+    if mode == "eval_single":
+        print(
+            f"[B13] Launching 1x persistent H100 eval container "
+            f"(hard_eval_cap=${budget_cap_usd:.2f} at ${ALL_IN_H100_USD_PER_S}/s all-in)...",
+            flush=True,
+        )
+        r = eval_all_b13_single.remote(budget_cap_usd=budget_cap_usd)
+        all_scores: dict[str, Any] = {}
+        if scores_path.exists():
+            all_scores.update(json.loads(scores_path.read_text()))
+        all_scores.update(r["results"])
+        scores_path.write_text(json.dumps(all_scores, indent=2))
+
+        eval_usd = float(r["usd"])
+        total_usd = prep_usd + eval_usd
+        cost = {
+            "benchmark": "b13_loop_ablation",
+            "mode": "eval_single",
+            "gpu_name": r.get("gpu_name"),
+            "prep_usd": prep_usd,
+            "eval_usd": eval_usd,
+            "total_usd": total_usd,
+            "within_cap": bool(total_usd <= HARD_CAP_USD),
+            "cap_usd": HARD_CAP_USD,
+            "eval_budget_cap_usd": float(budget_cap_usd),
+            "all_in_rate_usd_per_s": ALL_IN_H100_USD_PER_S,
+            "batches": [
+                {
+                    "batch": r["batch_tag"],
+                    "wall_s": r["wall_s"],
+                    "usd": r["usd"],
+                    "budget_stopped": r["budget_stopped"],
+                    "skipped": r["skipped"],
+                }
+            ],
+            "n_arms_scored": len(all_scores),
+            "arms_scored": sorted(all_scores.keys()),
+        }
+        cost_path.write_text(json.dumps(cost, indent=2))
+        print(
+            f"[B13] SINGLE DONE: {len(all_scores)}/6 arms, prep=${prep_usd:.3f}, "
+            f"eval=${eval_usd:.3f}, total=${total_usd:.3f} (within_cap={cost['within_cap']})",
+            flush=True,
+        )
+        return
 
     if mode in ("full", "eval_only"):
         per_batch_cap = PER_BATCH_CAP_USD

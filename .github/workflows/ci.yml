@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for hardcoded local paths
+        run: |
+          ! grep -rnE '(/Users/shaan|/home/shaan)' --exclude-dir=.git --exclude-dir=.github --exclude-dir=target .
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.91.1"
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check rustfmt
+        run: cargo fmt --all -- --check
+      - name: Run cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
+      - name: Build neo-cli binaries
+        run: cargo build -p neo-cli --bins
+      - name: Upload neo-cli binaries for Python integration tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: neo-cli-bins
+          path: |
+            target/debug/neo_b8_pqc_sign
+            target/debug/neo_node
+            target/debug/neo_verify
+          retention-days: 1
+
+  python:
+    needs: [rust]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download neo-cli binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: neo-cli-bins
+          path: target/debug
+      - name: Mark binaries executable
+        run: chmod +x target/debug/neo_b8_pqc_sign target/debug/neo_node target/debug/neo_verify
+      - name: Install Python test dependencies
+        run: python -m pip install --upgrade pip pytest ruff numpy scipy
+      - name: Run Ruff
+        run: ruff check python benchmarks
+      - name: Run Python benchmark & verification tests
+        run: PYTHONPATH=python:. pytest -q
+
+  solidity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: Run Foundry tests
+        working-directory: contracts
+        run: forge test -vv

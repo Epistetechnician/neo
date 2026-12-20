@@ -1,0 +1,16 @@
+{
+  "label": "PRE",
+  "alpha": 0.0,
+  "math_holdout_mean": 0.3875,
+  "math_reserve_mean": 0.3518808777429467,
+  "gsm8k_mean": 0.7125,
+  "timing_s": {
+    "materialize_s": 13.903786671000006,
+    "vllm_load_s": 44.46090707100001,
+    "vllm_gen_s": 87.79779467999998,
+    "subprocess_s": 143.45402050400003
+  },
+  "engine": "vllm",
+  "wall_s": 222.830686805,
+  "usd": 0.2444947813554861
+}

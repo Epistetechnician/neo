@@ -257,6 +257,41 @@
    ],
    "date": "2026-12-19",
    "est_cost_usd": 3.514
+  },
+  {
+   "id": "b12b-spectral-scaling",
+   "artifact": "benchmarks/b12_spectral_extrap/b12b_receipt.json",
+   "sha256": "0426b27dcecd7d95e262aff1a67358160d845e8b079f2557542e4159421e4bf5",
+   "preregistration": "benchmarks/b12_spectral_extrap/PREREGISTRATION_B12B.md",
+   "claim_ceiling": "MachineAttestedReproduction",
+   "scope_note": "Preregistered B12b scaling curve (0.25x/0.50x/1.00x FLOPs), E1-vs-E2 at KL=0.12, 1x-FLOP K=8, and high-KL cliff diagnostics (16 zero-retraining arms across cached B10 checkpoints, $3.255 receipt-timed within $4.50 cap). Gates (2/5 True, advance_to_b12c=True): KG_B12B_CM_2X=True (0.50x-FLOP S_50_r1_kl12 beat 1x-FLOP S_raw by +3.09 pp [+2.04, +4.10] H / +3.02 pp R and S_kl12 by +1.79 pp [+0.70, +2.86] H, matching 1x S_r1_kl12 at -0.44 pp [-1.45, +0.63]), KG_B12B_P8_50=True (1x-FLOP K=8 P8_50_r1_kl08 beat both seeds' S_isoKL by +4.25 pp / +3.10 pp H and S_raw by +2.47 pp / +3.53 pp H, +3.45/+6.19 pp R). HONEST FALSIFICATIONS (3/5 gates False): KG_B12B_E2_DENOISE=False (norm-matched unprojected S_enorm12 beat S_r1_kl12 by +0.96 pp H / +1.68 pp R, though s626_S_enorm12 failed GSM8K non-compensating), KG_B12B_CM_4X=False (0.25x-FLOP S_25_kl12 trailed S_raw by -0.90 pp H), KG_B12B_EXPO_PEAK=False (S_kl25 gained +3.96 pp vs S_kl12 but s626_S_kl25 failed GSM8K non-compensating; P_r1_kl08 already degraded -5.24 pp vs P_r1_isoKL). All 16 Rust neo_node/neo_verify bundles verified offline (2 Promote: s625_S_enorm12 epoch=18278, s625_S_kl25 epoch=18279; 14 Reject). Reuses cached B10 checkpoints/seeds (single-operator Modal H100); fresh-seed prospective B12c + external replay still required.",
+   "embedded_decision": "Mixed (2 Promote s625_S_enorm12, s625_S_kl25 / 14 Reject)",
+   "negative_results_preserved": [
+    "KG_B12B_E2_DENOISE=False: norm-matched S_enorm12 outperformed S_r1_kl12 (+0.96 pp H / +1.68 pp R), falsifying pure rank-1 denoising over effective norm scaling at KL=0.12 (with s626_S_enorm12 failing GSM8K non-compensating)",
+    "KG_B12B_CM_4X=False: 0.25x-FLOP S_25_kl12 missed S_raw (-0.90 pp H, -0.67 pp R)",
+    "KG_B12B_EXPO_PEAK=False: S_kl25 failed non-compensating GSM8K on seed 626; P_r1_kl08 degraded -5.24 pp H vs P_r1_isoKL"
+   ],
+   "date": "2026-12-19",
+   "est_cost_usd": 3.255
+  },
+  {
+   "id": "b12b-long-truncation-unconfound",
+   "artifact": "benchmarks/b12_spectral_extrap/b12b_long_receipt.json",
+   "sha256": "ac0322debf5ff26a15b6583dc5f22befd5b986f639a4b05ca0f263ae737c0e3c",
+   "preregistration": "benchmarks/b12_spectral_extrap/PREREGISTRATION_B12B_LONG.md",
+   "claim_ceiling": "MachineAttestedReproduction",
+   "scope_note": "Preregistered B12b-Long truncation-unconfound eval (12/12 arms at math_max_tokens=1024, gsm_max_tokens=512, max_model_len=2048; $5.317 receipt-timed over $4.00 cap, $4.718 settled through 2026-12-20 05:00 UTC with 05:00-05:09 UTC open-hour tail pending). 0/5 gates passed (KG_LONG_P_CLIFF_RESOLVED, KG_LONG_E1_BEATS_E2, KG_LONG_CM2X_SURVIVES, KG_LONG_P8_50_WINS, KG_LONG_SEQ_GAIN_OVER_RAW all False). Pooled 2-seed (n=2,000 H / 638 R / 600 G): S_50_r1_kl12 - S_raw +0.58 pp [-0.60, +1.76] H (ebLCB=-0.02036); S_50_r1_kl12 - S_r1_kl12 -1.81 pp [-2.81, -0.77] H; S_kl25 - S_r1_kl12 -0.79 pp [-1.75, +0.19] H (s626_S_kl25 failed non-comp G=66.92% vs PRE=74.00%); S_r1_kl12 - S_raw +2.39 pp [+1.36, +3.45] H / +0.16 pp R / -2.79 pp G (ebLCB=-0.01368). Repetition loops persisted at 1024 tokens (s626_P_r1_kl08 91.15% trunc / 58.88% rep-loop; s626_P_r1_kl12 98.50% trunc / 63.23% rep-loop; s626_S_kl25 62.80% trunc / 33.73% rep-loop; s625_S_r1_kl12 57.40% trunc / 41.03% rep-loop). 11/11 non-PRE Rust neo_verify bundles ok=True, all decision=Reject, leak<=2.204e-33. Under frozen PREREGISTRATION_B12C.md (commit 80120dd): Branch C NULL STOP - seed 627 NOT launched and capability-per-FLOP multiplier claim dropped. Single-operator Modal H100 run; not externally replicated.",
+   "embedded_decision": "Reject (11/11 non-PRE bundles; Branch C NULL STOP per PREREGISTRATION_B12C.md)",
+   "negative_results_preserved": [
+    "Branch C NULL STOP (PREREGISTRATION_B12C.md): 0/5 B12b-Long gates passed; seed 627 not launched; capability-per-FLOP multiplier claim dropped",
+    "KG_LONG_P_CLIFF_RESOLVED=False: parallel MATH cliff persisted as repetition loops at 1024 tokens (s626_P_r1_kl08 91.15% trunc / 58.88% rep-loop; s626_P_r1_kl12 98.50% trunc / 63.23% rep-loop)",
+    "KG_LONG_E1_BEATS_E2=False: S_kl25 - S_r1_kl12 = -0.79 pp [-1.75, +0.19] H and s626_S_kl25 failed GSM8K non-compensation (66.92% vs PRE 74.00%)",
+    "KG_LONG_CM2X_SURVIVES=False: S_50_r1_kl12 - S_raw = +0.58 pp [-0.60, +1.76] H (ebLCB=-0.02036); S_50_r1_kl12 - S_r1_kl12 = -1.81 pp [-2.81, -0.77] H",
+    "KG_LONG_P8_50_WINS=False: P8_50_r1_kl08 trailed s626_S_raw by -6.12 pp H",
+    "KG_LONG_SEQ_GAIN_OVER_RAW=False: S_r1_kl12 gained +2.39 pp H vs S_raw but flat R (+0.16 pp) and GSM8K -2.79 pp (ebLCB=-0.01368)"
+   ],
+   "date": "2026-12-20",
+   "est_cost_usd": 5.317
   }
  ],
  "sibling_experiment_index": {

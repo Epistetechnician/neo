@@ -1,0 +1,57 @@
+{
+  "prep_usd": 0.0,
+  "eval_usd": 5.316864551391,
+  "total_usd": 5.316864551391,
+  "within_cap": false,
+  "cap_usd": 4.0,
+  "per_batch_cap_usd": 1.98,
+  "batches": [
+    {
+      "batch": "b0",
+      "wall_s": 1653.805368856,
+      "usd": 1.8145920019392223,
+      "budget_stopped": true,
+      "skipped": [
+        "s626_P_r1_kl08"
+      ]
+    },
+    {
+      "batch": "b1",
+      "wall_s": 1768.314093447,
+      "usd": 1.9402335191987918,
+      "budget_stopped": true,
+      "skipped": [
+        "s626_P_r1_kl12"
+      ]
+    },
+    {
+      "batch": "b2",
+      "wall_s": 696.813871273,
+      "usd": 0.7645596643134307,
+      "budget_stopped": false,
+      "skipped": []
+    },
+    {
+      "batch": "b3",
+      "wall_s": 726.816637312,
+      "usd": 0.7974793659395556,
+      "budget_stopped": false,
+      "skipped": []
+    }
+  ],
+  "n_arms_scored": 12,
+  "arms_scored": [
+    "P8_50_r1_kl08",
+    "PRE",
+    "s625_S_50_r1_kl12",
+    "s625_S_kl25",
+    "s625_S_r1_kl12",
+    "s625_S_raw",
+    "s626_P_r1_kl08",
+    "s626_P_r1_kl12",
+    "s626_S_50_r1_kl12",
+    "s626_S_kl25",
+    "s626_S_r1_kl12",
+    "s626_S_raw"
+  ]
+}

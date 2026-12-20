@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check for hardcoded local paths
         run: |
-          ! grep -rnE '(/Users/shaan|/home/shaan)' --exclude-dir=.git --exclude-dir=target .
+          ! grep -rnE '(/Users/shaan|/home/shaan)' --exclude-dir=.git --exclude-dir=.github --exclude-dir=target .
 
   rust:
     runs-on: ubuntu-latest

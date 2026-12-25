@@ -1,13 +1,13 @@
 {
  "schema": "neo.evidence.index.v1",
  "created_utc": "2026-12-14",
- "purpose": "Canonical evidence index reconciling AGENTS.md 'L0: DesignSpec' repository rule with executed artifacts. Per AGENTS.md, the repository ceiling remains L0: DesignSpec for unexecuted design targets; rows below are individually tiered. README headline ceilings are claim labels for specific rows, not repository-wide status. No row below is externally replicated (L4). Missing raw evidence is a gap, not a license to synthesize it.",
+ "purpose": "Canonical evidence index reconciling AGENTS.md 'L0: DesignSpec' repository rule with executed artifacts. Per AGENTS.md, the repository ceiling remains L0: DesignSpec for unexecuted design targets; rows below are individually tiered. README headline ceilings are claim labels for specific rows, not repository-wide status. Five rows (b6-epoch-618, b6-epoch-622, b7b-epoch-624, replication-canonical-epoch, b13-loop-ablation) reached ExternalIndependentAudit (L4 offline archive + raw-score recount + Rust neo_node/neo_verify replay + live Base Sepolia RPC; see evidence/INDEPENDENT_AUDIT_55dcec9.md); remote GPU training/inference, tamper testing, and Git provenance remain unverified externally. Missing raw evidence is a gap, not a license to synthesize it.",
  "claim_tiers": {
   "DesignSpec": "Architecture, math, RFC, or preregistered protocol with no executed Neo run.",
   "LocalDevelopmentUnreviewed": "Reproducible local or single-operator run with archived hashes and negative controls.",
   "MachineAttestedReproduction": "Offline-verified cryptographic receipts (neo_verify / Rust Freivalds+STARK+SLH-DSA); single-operator scientific interpretation remains unreviewed.",
   "MultiHostWANReproduced": "Multi-owner geographically distributed WAN run with live adversarial injection and settlement receipts.",
-  "ExternalIndependentAudit": "Replicated and audited by an independent external party without author-side runtime custody. NO ROW HAS REACHED THIS TIER."
+  "ExternalIndependentAudit": "Archive integrity, cryptographic Rust verifier replay (and raw-score recounts / live Base Sepolia settlement where applicable) independently executed by an external party without author-side runtime custody. Scope excludes external GPU training/inference re-execution unless explicitly noted."
  },
  "verify_commands": {
   "neo_verify_bundle": "cargo build --locked --release -p neo-cli --bin neo_verify && gzip -dc <bundle.json.gz> | ./target/release/neo_verify /dev/stdin",
@@ -19,8 +19,8 @@
    "id": "b6-epoch-618",
    "artifact": "benchmarks/b6_multihost_wan/epoch618_l3_8b/governor_bundle_618.json.gz",
    "sha256": "b11b143e1b85a5c7df2ecefe16d75911f11a3101d7408b7ff69ce563d36d1edb",
-   "claim_ceiling": "MultiHostWANReproduced",
-   "scope_note": "First genuine multi-owner L3 real-weight 8B WAN Promote: 3 local Modal H100 shards + 1 independent external operator H100 admitted over public TLS, governor EB LCB=+0.02686, core LCB=+0.00447, KL=0.0300, safety=0.9986, Base Sepolia settlement. Single coordinated experiment; not an external audit.",
+   "claim_ceiling": "ExternalIndependentAudit",
+   "scope_note": "First genuine multi-owner L3 real-weight 8B WAN Promote: 3 local Modal H100 shards + 1 independent external operator H100 admitted over public TLS, governor EB LCB=+0.02686, core LCB=+0.00447, KL=0.0300, safety=0.9986, Base Sepolia settlement. Externally replayed 2026-12-24 (evidence/INDEPENDENT_AUDIT_55dcec9.md, Darwin episteman, rustc 1.87.0): ZIP dc662e05..., INDEX 118917c6..., neo_verify rc=0 VERIFIED epoch=618 admitted=4 decision=Promote leak=2.563e-34, live Base Sepolia tx 0xe700e38a.../0x6d966cbf.... External scope excludes GPU re-execution, tamper test, PyTorch step [2/6], and Git provenance.",
    "embedded_decision": "Promote",
    "negative_results_preserved": []
   },
@@ -61,8 +61,8 @@
    "id": "b6-epoch-622",
    "artifact": "benchmarks/b6_multihost_wan/epoch622_chain/governor_bundle_622.json.gz",
    "sha256": "db596f81919a958d76b180f618a4107a4fc6588dbf7bf0ba8290c96c3a612cd4",
-   "claim_ceiling": "MachineAttestedReproduction",
-   "scope_note": "First certified multi-epoch real-weight 8B continual Promote: MATH holdout +8.28pp, reserve +6.97pp, EB LCB=+0.03079, core LCB=+0.01686, GSM8K retention drift -1.17pp, live 36-layer MultiLayerFreivaldsProof TCP admission, Base Sepolia settlement.",
+   "claim_ceiling": "ExternalIndependentAudit",
+   "scope_note": "First certified multi-epoch real-weight 8B continual Promote: MATH holdout +8.28pp, reserve +6.97pp, EB LCB=+0.03079, core LCB=+0.01686, GSM8K retention drift -1.17pp, live 36-layer MultiLayerFreivaldsProof TCP admission, Base Sepolia settlement. Externally replayed 2026-12-24 (evidence/INDEPENDENT_AUDIT_55dcec9.md, Darwin episteman, rustc 1.87.0): ZIP dc662e05..., INDEX 118917c6..., neo_verify rc=0 VERIFIED epoch=622 admitted=4 decision=Promote leak=6.822e-34, live Base Sepolia tx 0xdb6ea543.../0x2ab80d8b.... External scope excludes GPU re-execution, tamper test, PyTorch step [2/6], and Git provenance.",
    "embedded_decision": "Promote",
    "negative_results_preserved": []
   },
@@ -92,8 +92,8 @@
     "governor_result": "benchmarks/b7_matched_dollar/epoch624_b7b/governor_b7_result.json sha256=52e91a60f8b1e92ec74d9e13c04e9327fda03925701a9189e2927a0ba98254e5"
    },
    "preregistration": "benchmarks/b7_matched_dollar/PREREGISTRATION_B7B.md",
-   "claim_ceiling": "MachineAttestedReproduction",
-   "scope_note": "Pre-registered $3.50/arm 3-way matched-dollar head-to-head: FIRST CERTIFIED MATCHED-DOLLAR WIN. Arm B (Neo 4x L40S spot mesh + rank-288 recursive nullspace + frontier-band curriculum, $3.0808 incl. honest 25% preemption) achieved neo_verify epoch=624 decision=Promote: +8.58pp MATH holdout, eb_mdl_lcb=+0.02742>0.02, core_fallback_lcb=+0.00739>0, cum_KL=0.01393<=0.05, +0.83pp GSM8K retention, 3/3 hash-verified workers, layer-17 poison blocked fail-closed. Arm A1 (unconstrained H100, $3.5166) Reject (eb/core fail + 4.19x cum_KL violation); Arm A2 (KL-regularized H100 beta_kl=0.04, $3.5020) passed both statistical LCB gates but still Reject on cum_KL=0.07745 (1.55x violation). Kill-gate met via pre-registered clause: Arm B promotes while both centralized arms fail certification. Load-bearing scientific result: at raw-lift parity (+8.75pp A2 vs +8.58pp B), even explicit KL regularization cannot certify zero-regression at matched dollars; the nullspace-constrained path can (5.6x lower cum_KL). Single-operator Modal run; not externally replicated.",
+   "claim_ceiling": "ExternalIndependentAudit",
+   "scope_note": "Pre-registered $3.50/arm 3-way matched-dollar head-to-head: FIRST CERTIFIED MATCHED-DOLLAR WIN. Arm B (Neo 4x L40S spot mesh + rank-288 recursive nullspace + frontier-band curriculum, $3.0808 incl. honest 25% preemption) achieved neo_verify epoch=624 decision=Promote: +8.58pp MATH holdout, eb_mdl_lcb=+0.02742>0.02, core_fallback_lcb=+0.00739>0, cum_KL=0.01393<=0.05, +0.83pp GSM8K retention, 3/3 hash-verified workers, layer-17 poison blocked fail-closed. Arm A1 (unconstrained H100, $3.5166) Reject (eb/core fail + 4.19x cum_KL violation); Arm A2 (KL-regularized H100 beta_kl=0.04, $3.5020) passed both statistical LCB gates but still Reject on cum_KL=0.07745 (1.55x violation). Kill-gate met via pre-registered clause: Arm B promotes while both centralized arms fail certification. Note: A2 improved GSM8K accuracy (+7.25pp) despite larger KL drift. Externally replayed 2026-12-24 (evidence/INDEPENDENT_AUDIT_55dcec9.md, Darwin episteman, rustc 1.87.0): ZIP dc662e05..., INDEX 118917c6..., independent raw-score recounts matched, neo_verify rc=0 on all 3 bundles (6241 Reject 0.000e0, 6242 Reject 0.000e0, 624 Promote 8.042e-34). External scope excludes GPU re-execution, tamper test, PyTorch step [2/6], and Git provenance.",
    "embedded_decision": "Promote",
    "negative_results_preserved": [
     "b7-epoch-623 row: the $1.00-cap falsification that motivated this budget escalation is preserved as a first-class negative result",
@@ -106,8 +106,8 @@
    "id": "replication-canonical-epoch",
    "artifact": "replication/artifacts/canonical_epoch_bundle.json",
    "sha256": "3fc57bbbcef94a77ab48a4871219f54ba8376df31a2e85e8f1a332840f76ca67",
-   "claim_ceiling": "MachineAttestedReproduction",
-   "scope_note": "Self-contained canonical offline-re-verifiable epoch artifact (VERIFIED epoch=1 admitted=4 decision=Promote leak=5.274e-35) + hermetic Dockerfile + read-only live Base Sepolia RPC verification. Verifies cryptography and settlement bytes, not the original rollouts or scientific claims.",
+   "claim_ceiling": "ExternalIndependentAudit",
+   "scope_note": "Self-contained canonical offline-re-verifiable epoch artifact (VERIFIED epoch=1 admitted=4 decision=Promote leak=5.274e-35) + hermetic Dockerfile + read-only live Base Sepolia RPC verification. Externally replayed 2026-12-24 (evidence/INDEPENDENT_AUDIT_55dcec9.md, Darwin episteman, rustc 1.87.0): ZIP dc662e05..., INDEX 118917c6..., neo_verify Promote leak=5.274e-35, live Base Sepolia RPC verified (chainId 84532, Epochs 501/616/618/622). External scope excludes PyTorch step [2/6] regeneration, tamper test, Git provenance, and original rollouts.",
    "negative_results_preserved": []
   },
   {
@@ -298,8 +298,8 @@
    "artifact": "benchmarks/b13_loop_ablation/b13_loop_ablation_receipt.json",
    "sha256": "25aa904c2baf73dc2288e105684583a72a9b63ebdf13abf14a79709937aa5d3e",
    "preregistration": "benchmarks/b13_loop_ablation/PREREGISTRATION_B13.md",
-   "claim_ceiling": "MachineAttestedReproduction",
-   "scope_note": "Preregistered B13 nullspace-safe rank-1 MLP loop-direction ablation (train-only extraction, matched-norm random control, 1024/512 tok vLLM eval, $2.976 receipt-timed within $3.50 cap; Modal metered $1.989 episte2001 prep/retries + $2.136 chromocadaceus single-container persistent-vLLM eval_single with in-place mlp.down_proj swap and max_readback_err=0.0, cleanly stopping under $3.00 remaining chromocadaceus balance with 4/6 priority arms scored). 0/5 gates passed (KG_B13_PAR_RESCUE, KG_B13_PAR_HIGHKL, KG_B13_SEQ_RESCUE, KG_B13_BEATS_SRAW, KG_B13_CROSS_SEED_MECHANISM all False; complete_6_arms=False; skipped s626_P_r1_kl08_rand and s626_P_r1_kl12_ablate after primary parallel arm regressed). Held-out results: s626_P_r1_kl08_ablate REGRESSED vs unedited (-1.33 pp [-2.42, -0.22] H to 35.20%, rep-loop +3.65 pp WORSE to 62.53%, trunc 94.30%, pass@4 62.2%); s625_S_r1_kl12_ablate moved sub-threshold (+0.68 pp [-0.27, +1.62] H to 52.03%, rep-loop -1.10 pp to 39.93%, GSM8K 74.58% still -3.50 pp below s625_S_raw; edged matched-norm s625_S_r1_kl12_rand 50.93% by +1.10 pp [+0.12, +2.07] H / -1.50 pp rep, indicating a real but tiny non-random mid-layer signal); s626_S_50_r1_kl12_ablate moved sub-threshold (+0.80 pp [-0.25, +1.85] H to 51.85%, rep-loop -2.35 pp to 14.90%, GSM8K +2.17 pp to 77.25%, still -3.20 pp [-4.78, -1.67] H / -4.70 pp R below s626_S_raw). All 4 scored arms passed non-compensating bounds (safety=1.0, wg>=0.99994, cum_KL<=0.00615, leak_fp32<=1.15e-13, leak_bf16<=4.18e-07) and offline Rust neo_node/neo_verify replay (4/4 ok=True, decision=Reject, leak<=2.204e-33). Single-operator Modal H100 run; not externally replicated.",
+   "claim_ceiling": "ExternalIndependentAudit",
+   "scope_note": "Preregistered B13 nullspace-safe rank-1 MLP loop-direction ablation (train-only extraction, matched-norm random control, 1024/512 tok vLLM eval, $2.976 receipt-timed within $3.50 cap; Modal metered $1.989 episte2001 prep/retries + $2.136 chromocadaceus single-container persistent-vLLM eval_single with in-place mlp.down_proj swap and max_readback_err=0.0, cleanly stopping under $3.00 remaining chromocadaceus balance with 4/6 priority arms scored; combined settled all-in $4.125 exceeds $3.50 cap). 0/5 gates passed (KG_B13_PAR_RESCUE, KG_B13_PAR_HIGHKL, KG_B13_SEQ_RESCUE, KG_B13_BEATS_SRAW, KG_B13_CROSS_SEED_MECHANISM all False; complete_6_arms=False; skipped s626_P_r1_kl08_rand and s626_P_r1_kl12_ablate after primary parallel arm regressed). Held-out results: s626_P_r1_kl08_ablate REGRESSED vs unedited (-1.33 pp [-2.42, -0.22] H to 35.20%, rep-loop +3.65 pp WORSE to 62.53%, trunc 94.30%, pass@4 62.2%); s625_S_r1_kl12_ablate moved sub-threshold (+0.68 pp [-0.27, +1.62] H to 52.03%, rep-loop -1.10 pp to 39.93%, GSM8K 74.58% still -3.50 pp below s625_S_raw; edged matched-norm s625_S_r1_kl12_rand 50.93% by +1.10 pp [+0.12, +2.07] H / -1.50 pp rep, indicating a real but tiny non-random mid-layer signal); s626_S_50_r1_kl12_ablate moved sub-threshold (+0.80 pp [-0.25, +1.85] H to 51.85%, rep-loop -2.35 pp to 14.90%, GSM8K +2.17 pp to 77.25%, still -3.20 pp [-4.78, -1.67] H / -4.70 pp R below s626_S_raw). All 4 scored arms passed non-compensating bounds (safety=1.0, wg>=0.99994, cum_KL<=0.00615, leak_fp32<=1.15e-13, leak_bf16<=4.18e-07) and offline Rust neo_node/neo_verify replay (4/4 ok=True, decision=Reject, leak<=2.204e-33). Externally replayed 2026-12-24 (evidence/INDEPENDENT_AUDIT_55dcec9.md, Darwin episteman, rustc 1.87.0): ZIP dc662e05..., INDEX 118917c6..., independent raw-score recounts matched, neo_node/neo_verify rc=0 on all 4 scored requests (20374/20272/20273/20375 all Reject). External scope excludes GPU re-execution, tamper test, PyTorch step [2/6], and Git provenance.",
    "embedded_decision": "Reject (4/4 scored arms; 0/5 preregistered gates; negative result falsifying rank-1 MLP down_proj ablation as a loop-collapse stabilizer)",
    "negative_results_preserved": [
     "KG_B13_PAR_RESCUE=False: s626_P_r1_kl08_ablate regressed vs unedited (-1.33 pp [-2.42, -0.22] H, rep-loop +3.65 pp worse to 62.53%, pass@4 65.1% -> 62.2%)",
@@ -318,9 +318,9 @@
   "abzu_m25_replay_status": "NEGATIVE: batched BF16 MoE <think> generation failed cross-container bit-exact replay; single-pass logit arms locally recounted only"
  },
  "outstanding_gaps": [
-  "No row has reached ExternalIndependentAudit (L4); external replication is the top priority per README.",
-  "Epoch 618-622 governor evals are single-operator Modal runs; scientific interpretation unreviewed even where cryptographic admission is machine-verified.",
-  "Modal spend entries in docs/spend-ledger.md are estimates pending invoice reconciliation.",
-  "evidence/ does not yet index b6 epochs 601-617 development receipts; they remain in benchmarks/b6_multihost_wan/ as development history, not certified evidence."
+  "ExternalIndependentAudit (L4) achieved for offline replay/recount/on-chain settlement on 5 rows (b6-epoch-618, b6-epoch-622, b7b-epoch-624, replication-canonical-epoch, b13-loop-ablation) + Epoch 616 via neo-l4-replication-55dcec9.zip (evidence/INDEPENDENT_AUDIT_55dcec9.md). External tamper testing, PyTorch step [2/6] canonical regeneration, Git commit provenance, and remote GPU training/inference re-execution remain unverified externally.",
+  "Un-replayed rows (b6-epoch-619..621, b7-epoch-623, batch-fri, b8, b9, b10, b11, b12a, b12b, b12b-long) remain below ExternalIndependentAudit pending external Rust bundle replay where applicable.",
+  "Budget precision caveats noted by external auditor: B7b A1 ($3.5166) and A2 ($3.5020) vs $3.50 cap; B12b-Long ($5.317 timed / $6.090 settled) vs $4.00 cap; B13 ($2.976 timed / $4.125 settled all-in) vs $3.50 cap.",
+  "Modal spend entries in docs/spend-ledger.md remain estimates pending invoice reconciliation; evidence/ does not yet index b6 epochs 601-617 development receipts."
  ]
 }

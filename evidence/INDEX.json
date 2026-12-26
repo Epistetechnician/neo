@@ -309,6 +309,34 @@
    ],
    "date": "2026-12-20",
    "est_cost_usd": 2.976
+  },
+  {
+   "id": "b14-repfree-smoke",
+   "artifact": "benchmarks/b14_repfree/results/b14_smoke_receipt.json",
+   "sha256": "09c3d5c50745b886ce427abb1ccad34897161b0cc200316aa393c701a7cf36da",
+   "preregistration": "benchmarks/b14_repfree/PREREGISTRATION_H_REPFREE.md",
+   "claim_ceiling": "LocalDevelopmentUnreviewed",
+   "scope_note": "2-arm training-time loop-barrier mechanism smoke on fresh Qwen/Qwen3-8B-Base (seed=627, LoRA r=16, G=4, 36 steps, active_steps=14, MATH n=128@1024 / GSM8K n=128@512; Runpod NVIDIA A40 ~$0.69). 3/4 gates passed: S_repfree cut MATH rep-loop to 12.50% <= 15% (vs S_raw 16.41%, p=0.267), held GSM8K 50.78% (vs PRE 49.22%), kept entropy higher (0.323 vs 0.269), and tied S_raw on MATH acc (59.38% vs 60.16%, p=1.0). Single-operator smoke without W_618/Q_621 or Rust neo_verify bundle.",
+   "embedded_decision": "Local smoke only (3/4 gates; not externally audited)",
+   "negative_results_preserved": [
+    "KG_SMOKE_REPFREE_BEATS_OR_TIES_RAW_MATH=False: 76/128 vs 77/128 (p=1.0, tied)"
+   ],
+   "date": "2026-12-25",
+   "est_cost_usd": 0.69
+  },
+  {
+   "id": "b14-repfree-parallel-pilot",
+   "artifact": "benchmarks/b14_repfree/results/b14_parallel_pilot_receipt.json",
+   "sha256": "51d4a49951386239d19fe3f10bcaa714c4c6985c1624e60d97c71dc34e3ae799",
+   "preregistration": "benchmarks/b14_repfree/PREREGISTRATION_H_REPFREE.md",
+   "claim_ceiling": "LocalDevelopmentUnreviewed",
+   "scope_note": "Matched-FLOP (128 rollouts/arm) parallel vs sequential pilot on fresh Qwen/Qwen3-8B-Base (seed=627, MATH n=128@1024 / GSM8K n=128@512; Runpod RTX A5000 ~$0.40). 4/5 gates passed: P_repfree_kl (4 workers + output-space symmetric logit-KL consensus on 32 disjoint prompts) hit lowest MATH rep-loop (8.59% <= 15%), beat naive P_repfree_avg (+5.47 pp GSM8K, +0.78 pp MATH), matched PRE GSM8K (52.34%), and achieved ~2.40x wall-clock train speedup (415.6s vs 996.5s S_repfree). Missed KG_PP_BEATS_S_REPFREE_MATH (58.59% tie vs 58.59% S_repfree). Single-operator pilot without W_618/Q_621, S_enorm/S_r1 controls, or Rust neo_verify bundle.",
+   "embedded_decision": "Local pilot only (4/5 gates; not externally audited)",
+   "negative_results_preserved": [
+    "KG_PP_BEATS_S_REPFREE_MATH=False: P_repfree_kl 58.59% tied S_repfree 58.59% (failed +1.5 pp gate)"
+   ],
+   "date": "2026-12-25",
+   "est_cost_usd": 0.40
   }
  ],
  "sibling_experiment_index": {
@@ -319,7 +347,8 @@
  },
  "outstanding_gaps": [
   "ExternalIndependentAudit (L4) achieved for offline replay/recount/on-chain settlement on 5 rows (b6-epoch-618, b6-epoch-622, b7b-epoch-624, replication-canonical-epoch, b13-loop-ablation) + Epoch 616 via neo-l4-replication-55dcec9.zip (evidence/INDEPENDENT_AUDIT_55dcec9.md). External tamper testing, PyTorch step [2/6] canonical regeneration, Git commit provenance, and remote GPU training/inference re-execution remain unverified externally.",
-  "Un-replayed rows (b6-epoch-619..621, b7-epoch-623, batch-fri, b8, b9, b10, b11, b12a, b12b, b12b-long) remain below ExternalIndependentAudit pending external Rust bundle replay where applicable.",
+  "Un-replayed rows (b6-epoch-619..621, b7-epoch-623, batch-fri, b8, b9, b10, b11, b12a, b12b, b12b-long, b14-repfree-smoke, b14-repfree-parallel-pilot) remain below ExternalIndependentAudit pending external replay/audit where applicable.",
+  "B14 pilots run on fresh Qwen3-8B-Base at 128 rollouts/arm (1 seed, no W_618/Q_621, no S_enorm/S_r1 controls, no Rust neo_verify bundle); full preregistered 6-arm H-RepFree remains unexecuted.",
   "Budget precision caveats noted by external auditor: B7b A1 ($3.5166) and A2 ($3.5020) vs $3.50 cap; B12b-Long ($5.317 timed / $6.090 settled) vs $4.00 cap; B13 ($2.976 timed / $4.125 settled all-in) vs $3.50 cap.",
   "Modal spend entries in docs/spend-ledger.md remain estimates pending invoice reconciliation; evidence/ does not yet index b6 epochs 601-617 development receipts."
  ]

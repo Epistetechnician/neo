@@ -9,6 +9,15 @@ steps:
     commands:
       - '! grep -rnE "/Users/|/home/[a-z]" docs crates python benchmarks formal/lean/Neo contracts/src contracts/test README.md AGENTS.md'
 
+  - name: comment-hygiene
+    image: python:3.12-slim
+    when:
+      - event: [pull_request]
+    commands:
+      - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
+      - 'if [ -f "$(git rev-parse --git-dir)/shallow" ]; then git fetch --unshallow origin "+refs/heads/${CI_COMMIT_TARGET_BRANCH:-main}:refs/remotes/origin/${CI_COMMIT_TARGET_BRANCH:-main}" || git fetch --depth=200 origin "+refs/heads/${CI_COMMIT_TARGET_BRANCH:-main}:refs/remotes/origin/${CI_COMMIT_TARGET_BRANCH:-main}"; else git fetch origin "+refs/heads/${CI_COMMIT_TARGET_BRANCH:-main}:refs/remotes/origin/${CI_COMMIT_TARGET_BRANCH:-main}"; fi'
+      - git diff --unified=0 --no-color "origin/${CI_COMMIT_TARGET_BRANCH:-main}...HEAD" | python3 scripts/commenthygiene.py --diff-stdin
+
   - name: rust-workspace
     image: rust:1-bookworm
     volumes:

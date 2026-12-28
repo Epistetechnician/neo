@@ -47,7 +47,7 @@ neo_full_merge spec.json receipt.json receipt.updates --base base_dir --final pu
 
 The first writes the merged model. The second recomputes it and fails if any published tensor differs. Named tensors must equal base plus average; every other tensor must equal the base. Each weight is computed as `f64(base) + sum * 2^-scale / N`, rounded to `f32`, then to `bfloat16`, with ties to even at each step. These are fixed IEEE operations with no accumulation, so the order of work does not matter.
 
-**Rounding undoes most of the leak bound.** The checker also reports leak and norm for the weights as rounded. On `Qwen3-4B` base weights with four synthetic updates at the shapes below, rounding changed about a third of the weights in each layer:
+**Rounding undoes most of the leak bound.** The checker also reports leak and norm for the weights as rounded. On `Qwen3-4B` base weights with four synthetic updates (36 layers of `2560x9728`, rank 32, basis rank 288), rounding changed about a third of the weights in each layer:
 
 | Largest over 36 layers | Average before rounding | Published `bfloat16` weights |
 | :--- | ---: | ---: |

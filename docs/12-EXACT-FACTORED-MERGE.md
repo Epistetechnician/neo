@@ -1,6 +1,6 @@
 # 12. Exact Factored Merge
 
-**Claim ceiling:** `LocalDevelopmentUnreviewed`. No external review, no machine-checked proof, and no training epoch has run in this mode. The updates measured below are synthetic. Section 3 adds them to real base weights.
+**Claim ceiling:** `LocalDevelopmentUnreviewed`. No external review and no machine-checked proof. One small training epoch has run in this mode (section 5). The updates measured in sections 3 and 4 are synthetic. Section 3 adds them to real base weights.
 
 ## 1. What it adds
 
@@ -71,7 +71,7 @@ A low strength first fixes most of the leak where it costs little. The high stre
 | Cancelling rounding | 2.4e-8 to 2.2e-7 | 0.029 to 0.034 |
 | Cancelling rounding, worst of all 36 | 3.6e-6 | 0.042 |
 
-On 1,024 tokens not used for the basis, the output change that passes through the protected directions fell 6 to 76 times compared with nearest rounding. The total output change stayed about the same, because these synthetic updates act mostly outside the protected directions. No benchmark was run on the rounded model.
+On 1,024 tokens not used for the basis, the output change that passes through the protected directions fell 6 to 76 times compared with nearest rounding. The total output change stayed about the same, because these synthetic updates act mostly outside the protected directions. No benchmark was run on that model. Section 5 has one for a trained update.
 
 Writing the 4B model took 117 s and checking it 144 s, with 2.0 GB peak memory and up to 8 threads on a busy M4 Max. The 8B shapes have about twice as many weights.
 
@@ -94,7 +94,37 @@ For comparison, the general proof at this size is extrapolated, not measured, at
 
 Frames are JSON with base64 factors under the 64 MiB cap, which fits rank 42 at these shapes.
 
-## 5. Limits
+## 5. A trained epoch
+
+`benchmarks/b6_multihost_wan/exact_epoch.py` trains with the recipe of the 8B GSM8K epochs, saves each worker's factors in this format, runs the mesh, writes the final weights with `neo_full_merge`, and scores that folder only after `neo_full_merge --final` accepts it. `modal_8b_exact_epoch.py` runs the same steps for `Qwen3-8B-Base` on Modal. It has not been run.
+
+One run on `Qwen3-1.7B-Base` (28 layers of `2048x6144`), on one Apple M4 Max: four workers with 160 GSM8K training problems each, update rank 32, protected rank 256, one seed. All 1,319 GSM8K test problems, greedy, up to 192 new tokens.
+
+| | Base | Published weights | Same merge, nearest rounding |
+| :--- | ---: | ---: | ---: |
+| GSM8K accuracy, last answer in the text | 13.3% | 68.4% | 68.3% |
+| Leak per layer, median / worst | | 2.1e-7 / 2.2e-6 | 7.4e-4 / 1.2e-3 |
+| KL from base on the protected prompts | | 0.0019 | 0.0016 |
+| KL from base on 24 worked GSM8K training problems | | 0.0544 | 0.0541 |
+
+- **The rounding cost no measurable accuracy.** Published minus nearest is +0.08 points, with a 95% interval of ±0.71.
+- **It gave no measurable behavioural benefit here either.** The leak fell more than 500 times, but KL on the protected prompts did not fall. An update outside the protected directions of one layer still changes the inputs of later layers, and that effect is larger than the rounding leak.
+- **The jump in accuracy is not better maths.** The score needs an answer marked `####` within 192 tokens. In a separate sample of 256 problems, the base model did not reach one in 86% of cases.
+
+The first 320 problems were run again with 512 tokens, also counting any final number:
+
+| 320 problems | Base | Published weights | Difference, 95% interval |
+| :--- | ---: | ---: | ---: |
+| Marked answer within 192 tokens | 14.1% | 69.4% | +55.3 ± 5.7 points |
+| Any final number within 512 tokens | 78.1% | 72.8% | -5.3 ± 5.4 points |
+
+The update taught the model to answer briefly in the required format, and may have made it slightly worse at the problems. `exact_epoch.py` now reports both scores. The archived 8B GSM8K epochs used the same 192-token limit and marked answers. They have not been scored the second way, so their gains may have the same cause.
+
+Scores are in `benchmarks/b6_multihost_wan/epoch627_qwen3_1p7b/`.
+
+Merging, signing and writing the final weights took 41 s. The largest layer leak before rounding was 1.5e-8. It comes from storing the factors as `i16`.
+
+## 6. Limits
 
 - **Low-rank updates only.** Full-rank updates still need the general proof, whose compact values remain unbound.
 - **Nothing is hidden.** Everyone with the archive can read each worker's update. The general proof is not zero-knowledge either.
@@ -103,4 +133,5 @@ Frames are JSON with base64 factors under the 64 MiB cap, which fits rank 42 at 
 - **Leak after rounding.** It is small, not zero, and depends on the weights and the basis. Loading the published weights in another format rounds them again and is not covered.
 - **Final weights.** Only `safetensors` weights are checked, and updated tensors must be `bfloat16`. Config, tokenizer and code files are not. The check does not show that the base model is a good one, only that it is the one named in the policy.
 - **Basis.** The leak is relative to the basis in the policy. Nothing here shows how that basis was chosen.
+- **Worker keys.** Both scripts here use development keys held by one operator, and sign after training. The signatures do not show that separate parties trained the updates.
 - **Archived epochs.** The Modal scripts for past epochs do not use this path. They now stop on a delta hash mismatch, where they used to record it and merge anyway. No promoted epoch had a mismatch.

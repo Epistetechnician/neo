@@ -331,6 +331,8 @@ dependencies = [
 name = "neo-mesh"
 version = "0.1.0"
 dependencies = [
+ "base64ct",
+ "blake3",
  "neo-aggregator",
  "neo-custody",
  "neo-protocol",

@@ -623,6 +623,9 @@ def govern_chain(
             binding["lora_b_verified"].append(wi)
         worker_deltas.append([d.float() for d in deltas_w])
 
+    if binding["hash_failed"]:
+        raise RuntimeError(f"delta hash mismatch, refusing to merge: {binding['hash_failed']}")
+
     merged = []
     with torch.no_grad():
         for li in range(n_layers):

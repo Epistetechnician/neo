@@ -153,6 +153,9 @@ def govern(worker_results: list[dict], mesh_consensus_compact: list[float], spec
                 [torch.tensor(arr[li], dtype=torch.float32) for li in range(n_layers)]
             )
 
+    if binding["hash_failed"]:
+        raise RuntimeError(f"delta hash mismatch, refusing to merge: {binding['hash_failed']}")
+
     # 2. ClippedGossip-style mean merge + exact nullspace re-projection (KG-4 pattern)
     merged = []
     with torch.no_grad():

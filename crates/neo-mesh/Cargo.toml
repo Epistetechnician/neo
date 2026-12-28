@@ -6,6 +6,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+base64ct.workspace = true
+blake3.workspace = true
 neo-aggregator = { path = "../neo-aggregator" }
 neo-custody = { path = "../neo-custody" }
 neo-protocol = { path = "../neo-protocol" }

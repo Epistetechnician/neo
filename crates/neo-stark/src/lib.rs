@@ -14,6 +14,7 @@
 //! - Bound via Fiat-Shamir directly to `ZkNullSpacePublicInputs::canonical_digest()`.
 
 pub mod bound_delta;
+pub mod factored_delta;
 pub mod freivalds;
 
 use neo_custody::{NullSpaceProofWitness, UpdateProofEngine, ZkVerifyError};

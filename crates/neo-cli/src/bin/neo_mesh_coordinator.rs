@@ -5,11 +5,12 @@
 use neo_aggregator::admission::{AdmissionPolicy, WorkerRegistration};
 use neo_aggregator::consensus::ProtectedBasisMatrix;
 use neo_custody::pq::{PqKeypair, PqPublicIdentity};
+use neo_mesh::factored::FactoredSpec;
 use neo_mesh::{FullDeltaMode, MeshEpochCoordinator};
 use neo_protocol::{hash_domain, AssumptionTier, EpochAnchor, EpochMode, PROTOCOL_VERSION};
 use neo_stark::bound_delta::{BoundDeltaPolicy, BoundLayerPolicy, LayerShape};
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Deserialize)]
 struct MultiLayerSpec {
@@ -36,9 +37,19 @@ struct MeshSpec {
     worker_pubkeys: Vec<PqPublicIdentity>,
     #[serde(default)]
     multi_layer_freivalds: Option<MultiLayerSpec>,
+    #[serde(default)]
+    factored_delta: Option<FactoredSpec>,
 }
 
-fn full_delta_mode(spec: &MeshSpec, legacy: bool) -> Result<FullDeltaMode, String> {
+fn full_delta_mode(spec: &MeshSpec, legacy: bool, dir: &Path) -> Result<FullDeltaMode, String> {
+    if let Some(factored) = &spec.factored_delta {
+        if legacy || spec.multi_layer_freivalds.is_some() {
+            return Err("factored_delta conflicts with the other full-delta settings".into());
+        }
+        return factored
+            .load(dir, spec.d_out, spec.d_in)
+            .map(FullDeltaMode::RequireFactored);
+    }
     let ml = match (&spec.multi_layer_freivalds, legacy) {
         (Some(ml), false) => ml,
         (None, true) => return Ok(FullDeltaMode::LegacyCompactOnly),
@@ -47,7 +58,7 @@ fn full_delta_mode(spec: &MeshSpec, legacy: bool) -> Result<FullDeltaMode, Strin
         }
         (None, false) => {
             return Err(
-                "spec has no multi_layer_freivalds policy; pass --legacy-compact-only to run without full-delta proofs"
+                "spec has no factored_delta or multi_layer_freivalds policy; pass --legacy-compact-only to run without full-delta proofs"
                     .into(),
             )
         }
@@ -119,7 +130,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let spec: MeshSpec = serde_json::from_str(&std::fs::read_to_string(&spec_path)?)?;
-    let mode = full_delta_mode(&spec, legacy_compact_only)?;
+    let spec_dir = spec_path.parent().unwrap_or(Path::new(""));
+    let mode = full_delta_mode(&spec, legacy_compact_only, spec_dir)?;
+    let updates_dir = out.with_extension("updates");
+    if spec.factored_delta.is_some() && updates_dir.exists() {
+        return Err(format!("{} already exists", updates_dir.display()).into());
+    }
     let tier = AssumptionTier::T1LatticePq;
     let q_bytes: Vec<u8> = spec
         .q_row_major
@@ -132,7 +148,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assumption_tier: tier,
         mode: EpochMode::Normal,
         base_weights_root: hash_domain(b"neo.mesh.base", &spec.epoch_id.to_le_bytes()),
-        protected_basis_root: hash_domain(b"neo.mesh.basis", &q_bytes),
+        protected_basis_root: match &spec.factored_delta {
+            Some(f) => f.basis_root(&q_bytes),
+            None => hash_domain(b"neo.mesh.basis", &q_bytes),
+        },
         basis_rank_k: spec.basis_rank_k as u32,
         wiregate_procrustes_root: hash_domain(b"neo.mesh.proc", &spec.epoch_id.to_le_bytes()),
         wiregate_ref_centroid: spec.wiregate_ref_centroid.clone(),
@@ -172,7 +191,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let peers = expected_peers.unwrap_or(regs.len());
     let ml_layers = match &mode {
         FullDeltaMode::RequireBound(policy) => policy.layers.len(),
-        FullDeltaMode::LegacyCompactOnly => 0,
+        FullDeltaMode::RequireFactored(_) | FullDeltaMode::LegacyCompactOnly => 0,
     };
     let coord =
         MeshEpochCoordinator::bind(&bind, anchor.clone(), AdmissionPolicy::default(), regs)?
@@ -197,6 +216,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect();
 
+    let mut archive_dir = None;
+    if let Some(merge) = &outcome.full_merge {
+        let dir = &updates_dir;
+        std::fs::create_dir(dir)
+            .map_err(|e| format!("cannot create archive {}: {e}", dir.display()))?;
+        for u in &outcome.archive {
+            let stem = hex32(&u.envelope.worker_id);
+            std::fs::write(dir.join(format!("{stem}.factors")), &u.factors)?;
+            std::fs::write(
+                dir.join(format!("{stem}.envelope.json")),
+                serde_json::to_vec(&u.envelope)?,
+            )?;
+        }
+        eprintln!(
+            "archived {} updates in {} (merged sum {})",
+            outcome.archive.len(),
+            dir.display(),
+            hex32(&merge.sum_digest)
+        );
+        archive_dir = dir.file_name().map(|n| n.to_string_lossy().into_owned());
+    }
+    let full_merge = outcome.full_merge.as_ref().map(|m| {
+        serde_json::json!({
+            "policy_digest": spec.factored_delta.as_ref().map(|f| hex32(&f.digest())),
+            "sum_digest": hex32(&m.sum_digest),
+            "divisor": m.divisor,
+            "max_layer_leak_sq": m.layer_leak_sq.iter().copied().fold(0.0, f64::max),
+            "archive_dir": archive_dir,
+        })
+    });
+
     let out_json = serde_json::json!({
         "epoch_id": receipt.epoch_id,
         "admitted_count": receipt.admitted_count,
@@ -205,6 +255,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "multi_layer_freivalds_layers": ml_layers,
         "delta_soundness": outcome.delta_soundness,
         "admitted_full_deltas": full_deltas,
+        "full_merge": full_merge,
         "clip_radius_rho": receipt.clip_radius_rho,
         "clipped_worker_ids": receipt.clipped_worker_ids.iter().map(hex32).collect::<Vec<_>>(),
         "candidate_weights_root": hex32(&receipt.candidate_weights_root),
@@ -238,15 +289,16 @@ mod tests {
 
     #[test]
     fn full_delta_policy_is_required_unless_legacy_is_requested() {
-        assert!(full_delta_mode(&spec(""), false).is_err());
+        assert!(full_delta_mode(&spec(""), false, Path::new("")).is_err());
         assert!(matches!(
-            full_delta_mode(&spec(""), true),
+            full_delta_mode(&spec(""), true, Path::new("")),
             Ok(FullDeltaMode::LegacyCompactOnly)
         ));
         let ml = r#","multi_layer_freivalds":{"q_per_layer_i32":[[1,0],[1,0]],
             "max_layer_leak_sq":0,"max_wire_sq":1,"max_row_leak_sq":0}"#;
-        assert!(full_delta_mode(&spec(ml), true).is_err());
-        let Ok(FullDeltaMode::RequireBound(p)) = full_delta_mode(&spec(ml), false) else {
+        assert!(full_delta_mode(&spec(ml), true, Path::new("")).is_err());
+        let Ok(FullDeltaMode::RequireBound(p)) = full_delta_mode(&spec(ml), false, Path::new(""))
+        else {
             panic!("expected bound policy");
         };
         assert_eq!(p.layers.len(), 2);

@@ -17,13 +17,18 @@ use neo_governor::{
     PromotionThresholds, WorkerAttribution, WorkerContribution,
 };
 use neo_protocol::{
-    commit_frame_signing_digest, compute_commit_hash, envelope_signing_digest, hash_domain,
-    quantize_bound_q31, quantize_wiregate_q31, AssumptionTier, DeltaCodec, DeltaCommitFrame,
-    Digest32, EpochAnchor, EpochMode, NeoDeltaEnvelope, PqSignature, PromotionGateVerdict,
-    ZkNullSpacePublicInputs, PROTOCOL_VERSION, WIREGATE_DIM,
+    commit_frame_signing_digest, compute_commit_hash, delta_commit_root, envelope_signing_digest,
+    hash_domain, quantize_bound_q31, quantize_wiregate_q31, AssumptionTier, DeltaCodec,
+    DeltaCommitFrame, Digest32, EpochAnchor, EpochMode, FullDeltaDeclaration, NeoDeltaEnvelope,
+    PqSignature, PromotionGateVerdict, ZkNullSpacePublicInputs, PROTOCOL_VERSION, WIREGATE_DIM,
+};
+use neo_stark::bound_delta::{
+    prove_bound_delta, verify_bound_delta, BoundDeltaPolicy, BoundLayerPolicy,
+    BoundMultiLayerProof, LayerShape,
 };
 use neo_stark::freivalds::{
-    prove_full_matrix_nullspace_stark, verify_full_matrix_nullspace_stark, FreivaldsFullMatrixProof,
+    prove_full_matrix_nullspace_stark, verify_full_matrix_nullspace_stark,
+    FreivaldsFullMatrixProof, LayerDeltaRef, LEGACY_SOUNDNESS_LABEL,
 };
 use neo_stark::StarkUpdateProofEngine;
 use serde::{Deserialize, Serialize};
@@ -87,6 +92,8 @@ pub struct VerifiedWorkerRecord {
     #[serde(default)]
     pub freivalds_proof: Option<FreivaldsFullMatrixProof>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_delta_proof: Option<BoundMultiLayerProof>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keccak_wots_pk_root: Option<Digest32>,
 }
 
@@ -123,6 +130,71 @@ pub struct EpochReceiptBundle {
     pub pq_sig_agg_receipt: Option<PqSigAggReceipt>,
     pub bundle_digest: Digest32,
     pub coordinator_sig: PqSignature,
+}
+
+pub const BOUND_DELTA_LABEL: &str = "bound-delta-v3";
+
+impl EpochReceiptBundle {
+    pub fn delta_soundness(&self) -> &'static str {
+        let mut admitted = self.worker_records.iter().filter(|r| r.admitted).peekable();
+        if admitted.peek().is_some() && admitted.all(|r| r.envelope.full_delta.is_some()) {
+            BOUND_DELTA_LABEL
+        } else {
+            LEGACY_SOUNDNESS_LABEL
+        }
+    }
+
+    fn bound_delta_policy(&self) -> BoundDeltaPolicy {
+        BoundDeltaPolicy {
+            layers: vec![BoundLayerPolicy {
+                shape: LayerShape {
+                    d_out: self.freivalds_d_out,
+                    d_in: self.freivalds_d_in,
+                    basis_rank_k: self.freivalds_rank_k,
+                },
+                q_row_major: self.freivalds_q_i32.clone(),
+            }],
+            max_layer_leak_sq: u64::from(self.freivalds_max_leak_sq),
+            max_row_leak_sq: u64::from(self.freivalds_max_leak_sq),
+        }
+    }
+}
+
+fn bound_delta_context(
+    epoch_id: u64,
+    worker_id: &Digest32,
+    delta_blob_root: &Digest32,
+    protected_basis_root: &Digest32,
+) -> Digest32 {
+    let mut buf = Vec::with_capacity(104);
+    buf.extend_from_slice(&epoch_id.to_le_bytes());
+    buf.extend_from_slice(worker_id);
+    buf.extend_from_slice(delta_blob_root);
+    buf.extend_from_slice(protected_basis_root);
+    hash_domain(b"neo.v3.bundle.bound_delta", &buf)
+}
+
+fn verify_record_bound_delta(
+    bundle: &EpochReceiptBundle,
+    policy: &BoundDeltaPolicy,
+    rec: &VerifiedWorkerRecord,
+) -> Result<(), String> {
+    let (declared, proof) = match (&rec.envelope.full_delta, &rec.bound_delta_proof) {
+        (None, None) => return Ok(()),
+        (Some(declared), Some(proof)) => (declared, proof),
+        (Some(_), None) => return Err("declared delta commitment has no proof".into()),
+        (None, Some(_)) => return Err("bound delta proof has no signed declaration".into()),
+    };
+    if declared.num_layers as usize != policy.layers.len() {
+        return Err("declared layer count differs from bundle policy".into());
+    }
+    let context = bound_delta_context(
+        rec.envelope.epoch_id,
+        &rec.envelope.worker_id,
+        &rec.envelope.delta_blob_root,
+        &bundle.anchor.protected_basis_root,
+    );
+    verify_bound_delta(proof, &context, &declared.commitment, policy).map_err(|e| e.to_string())
 }
 
 const FREIVALDS_QUANT_SCALE: f64 = 64.0;
@@ -318,7 +390,34 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
             .collect();
         let blob_root = hash_domain(b"neo.v1.delta_blob", &blob);
         let nonce = [sub.worker_index.wrapping_add(77); 32];
-        let commit_hash = compute_commit_hash(&kp.signer_id(), req.epoch_id, &blob_root, &nonce);
+        let delta_i32 = quantize_matrix_i32(&sub.delta_values);
+        let context = bound_delta_context(
+            req.epoch_id,
+            &kp.signer_id(),
+            &blob_root,
+            &anchor.protected_basis_root,
+        );
+        let (commitment, bound_delta_proof) = prove_bound_delta(
+            &context,
+            &[LayerDeltaRef {
+                d_out: req.d_out,
+                d_in: req.d_in,
+                basis_rank_k: req.basis_rank_k,
+                delta_row_major: &delta_i32,
+                q_row_major: &q_i32,
+            }],
+        )
+        .map_err(|e| CliError::InvalidInput(e.to_string()))?;
+        let full_delta = Some(FullDeltaDeclaration {
+            num_layers: 1,
+            commitment,
+        });
+        let commit_hash = compute_commit_hash(
+            &kp.signer_id(),
+            req.epoch_id,
+            &delta_commit_root(&blob_root, full_delta.as_ref()),
+            &nonce,
+        );
 
         let mut frame = DeltaCommitFrame {
             epoch_id: req.epoch_id,
@@ -381,6 +480,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
             ef_residual_commit: hash_domain(b"neo.v1.ef", &[sub.worker_index]),
             wiregate_vec: sub.wiregate_vec.clone(),
             zk_proof,
+            full_delta,
             pq_sig: frame.pq_sig.clone(),
         };
         let e_dig =
@@ -403,7 +503,6 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
                 // Full-matrix Fiat-Shamir Freivalds + 102-bit FRI STARK check over ALL rows of DeltaW.
                 // Catches sketch-evasion attackers who falsify `measured_leak_sq = 0` while hiding
                 // poison outside a small prefix sketch.
-                let delta_i32 = quantize_matrix_i32(&sub.delta_values);
                 let wire_diff_i32 =
                     quantize_wire_diff_i32(&sub.wiregate_vec, &req.wiregate_ref_centroid);
                 let freivalds_res = prove_full_matrix_nullspace_stark(
@@ -442,6 +541,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
                             admitted: true,
                             reject_reason: None,
                             freivalds_proof: Some(fproof),
+                            bound_delta_proof: Some(bound_delta_proof),
                             keccak_wots_pk_root: None,
                         });
                     }
@@ -455,6 +555,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
                             admitted: false,
                             reject_reason: Some(format!("freivalds full-matrix rejected: {ferr}")),
                             freivalds_proof: None,
+                            bound_delta_proof: None,
                             keccak_wots_pk_root: None,
                         });
                     }
@@ -470,6 +571,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
                     admitted: false,
                     reject_reason: Some(err.to_string()),
                     freivalds_proof: None,
+                    bound_delta_proof: None,
                     keccak_wots_pk_root: None,
                 });
             }
@@ -721,6 +823,7 @@ pub fn verify_epoch_bundle_with_pq_agg<V: PqSigAggVerifier>(
 
     let engine = StarkUpdateProofEngine;
     let mut verified_admitted = 0usize;
+    let bound_policy = bundle.bound_delta_policy();
 
     for rec in &bundle.worker_records {
         // Verify commit frame signature
@@ -748,7 +851,7 @@ pub fn verify_epoch_bundle_with_pq_agg<V: PqSigAggVerifier>(
         let expected_commit = compute_commit_hash(
             &rec.envelope.worker_id,
             rec.envelope.epoch_id,
-            &rec.envelope.delta_blob_root,
+            &rec.envelope.commit_root(),
             &rec.envelope.commit_nonce,
         );
         if expected_commit != rec.commit_frame.commit_hash {
@@ -783,6 +886,13 @@ pub fn verify_epoch_bundle_with_pq_agg<V: PqSigAggVerifier>(
                         rec.worker_index
                     ))
                 })?;
+
+            verify_record_bound_delta(bundle, &bound_policy, rec).map_err(|e| {
+                CliError::VerificationFailed(format!(
+                    "worker {} bound delta proof invalid: {e}",
+                    rec.worker_index
+                ))
+            })?;
 
             // Offline verify full-matrix Fiat-Shamir Freivalds + 102-bit FRI STARK proof.
             let fproof = rec.freivalds_proof.as_ref().ok_or_else(|| {
@@ -959,6 +1069,37 @@ mod tests {
             fp.delta_merkle_root[0] ^= 0x55;
         }
         assert!(verify_epoch_bundle(&t4).is_err());
+    }
+
+    #[test]
+    fn bound_delta_is_mandatory_once_declared_and_legacy_is_labelled() {
+        let bundle = execute_epoch(&sample_request()).unwrap();
+        assert_eq!(bundle.delta_soundness(), BOUND_DELTA_LABEL);
+
+        let mut missing = bundle.clone();
+        missing.worker_records[0].bound_delta_proof = None;
+        assert!(verify_epoch_bundle(&missing)
+            .unwrap_err()
+            .to_string()
+            .contains("no proof"));
+
+        let mut replayed = bundle.clone();
+        replayed.worker_records[0].bound_delta_proof =
+            replayed.worker_records[1].bound_delta_proof.clone();
+        assert!(verify_epoch_bundle(&replayed).is_err());
+
+        let mut stripped = bundle;
+        stripped.worker_records[0].bound_delta_proof = None;
+        stripped.worker_records[0].envelope.full_delta = None;
+        assert_eq!(stripped.delta_soundness(), LEGACY_SOUNDNESS_LABEL);
+        assert!(verify_epoch_bundle(&stripped).is_err());
+
+        let archived: EpochReceiptBundle = serde_json::from_str(include_str!(
+            "../../../replication/artifacts/canonical_epoch_bundle.json"
+        ))
+        .unwrap();
+        verify_epoch_bundle(&archived).unwrap();
+        assert_eq!(archived.delta_soundness(), LEGACY_SOUNDNESS_LABEL);
     }
 
     #[test]

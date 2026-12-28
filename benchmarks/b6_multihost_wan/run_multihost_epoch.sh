@@ -8,7 +8,7 @@ RPI=patelsh@192.168.4.27
 WS=benchmarks/b6_multihost_wan/epoch_workspace
 
 echo "==> [1/4] Starting coordinator on rpi5 (aarch64 Linux, physically distinct host)"
-ssh -o BatchMode=yes "$RPI" "pkill -f neo_mesh_coordinator 2>/dev/null; cd ~/neo-l3 && nohup ./target/debug/neo_mesh_coordinator --spec $WS/mesh_spec.json --bind 0.0.0.0:9401 --out $WS/receipt_rpi5.json --expected-peers 6 > $WS/coord_rpi5.log 2>&1 & echo coordinator_pid=\$!"
+ssh -o BatchMode=yes "$RPI" "pkill -f neo_mesh_coordinator 2>/dev/null; cd ~/neo-l3 && nohup ./target/debug/neo_mesh_coordinator --spec $WS/mesh_spec.json --bind 0.0.0.0:9401 --out $WS/receipt_rpi5.json --expected-peers 6 --legacy-compact-only > $WS/coord_rpi5.log 2>&1 & echo coordinator_pid=\$!"
 sleep 2
 
 echo "==> [2/4] Submitting 5 real torch-trained worker deltas + 1 forged-handshake rogue from Mac over LAN TCP"

@@ -362,6 +362,7 @@ dependencies = [
  "neo-custody",
  "neo-protocol",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 

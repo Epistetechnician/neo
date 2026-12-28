@@ -18,14 +18,15 @@ use neo_custody::{
     CustodyProvider, NullSpaceProofWitness, PqKeypair, PqPublicIdentity, UpdateProofEngine,
 };
 use neo_protocol::{
-    commit_frame_signing_digest, compute_commit_hash, envelope_signing_digest, hash_domain,
-    quantize_bound_q31, quantize_wiregate_q31, AssumptionTier, DeltaCodec, DeltaCommitFrame,
-    Digest32, EpochAnchor, NeoDeltaEnvelope, PqSignature, ZkNullSpacePublicInputs,
+    commit_frame_signing_digest, compute_commit_hash, delta_commit_root, envelope_signing_digest,
+    hash_domain, quantize_bound_q31, quantize_wiregate_q31, AssumptionTier, DeltaCodec,
+    DeltaCommitFrame, Digest32, EpochAnchor, FullDeltaDeclaration, NeoDeltaEnvelope, PqSignature,
+    ZkNullSpacePublicInputs,
 };
-use neo_stark::freivalds::{
-    prove_multi_layer_nullspace_stark, verify_multi_layer_nullspace_stark, LayerDeltaRef,
-    MultiLayerFreivaldsProof,
+use neo_stark::bound_delta::{
+    prove_bound_delta, verify_bound_delta, BoundDeltaPolicy, BoundMultiLayerProof,
 };
+use neo_stark::freivalds::LayerDeltaRef;
 use neo_stark::StarkUpdateProofEngine;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -37,15 +38,28 @@ use thiserror::Error;
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Coordinator-side policy for mandatory live multi-layer (e.g. 36-layer Qwen3-8B)
-/// Freivalds + 102-bit FRI STARK verification on every admitted `Reveal` frame.
 #[derive(Clone, Debug)]
-pub struct MultiLayerFreivaldsConfig {
-    /// Quantized protected basis `Q_l` (`d_in * basis_rank_k`, row-major `i32`) for each layer.
-    pub q_per_layer: Vec<Vec<i32>>,
-    pub max_layer_leak_sq: u32,
-    pub max_wire_sq: u32,
-    pub max_row_leak_sq: u64,
+pub enum FullDeltaMode {
+    RequireBound(BoundDeltaPolicy),
+    LegacyCompactOnly,
+}
+
+impl FullDeltaMode {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::RequireBound(_) => "bound-full-delta-v3",
+            Self::LegacyCompactOnly => "legacy-compact-only",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct EpochOutcome {
+    pub receipt: AggregationReceipt,
+    pub admitted: usize,
+    pub rejected: usize,
+    pub delta_soundness: &'static str,
+    pub full_deltas: Vec<(Digest32, FullDeltaDeclaration)>,
 }
 
 /// Owned per-layer quantized delta + basis slice used by a mesh worker to generate a live
@@ -63,10 +77,6 @@ pub struct LayerDeltaOwned {
 #[derive(Clone, Debug)]
 pub struct MultiLayerWitness {
     pub layers: Vec<LayerDeltaOwned>,
-    pub wire_vals: Vec<i32>,
-    pub max_layer_leak_sq: u32,
-    pub max_wire_sq: u32,
-    pub max_row_leak_sq: u64,
 }
 
 /// Domain-separated public binding digest tying a `MultiLayerFreivaldsProof` to a specific
@@ -111,10 +121,10 @@ pub enum MeshFrame {
     },
     Commit(DeltaCommitFrame),
     Reveal {
-        envelope: NeoDeltaEnvelope,
+        envelope: Box<NeoDeltaEnvelope>,
         delta_values: Vec<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        multi_layer_proof: Option<Box<MultiLayerFreivaldsProof>>,
+        full_delta_proof: Option<Box<BoundMultiLayerProof>>,
     },
     Ack {
         accepted: bool,
@@ -164,6 +174,7 @@ struct SharedCoordinatorState {
     admissions: EpochAdmissions,
     admitted: Vec<AdmittedDelta>,
     rejected: Vec<(Digest32, String)>,
+    full_deltas: Vec<(Digest32, FullDeltaDeclaration)>,
 }
 
 /// Multi-peer TCP coordinator accepting PQ-authenticated worker connections, enforcing the
@@ -173,7 +184,7 @@ pub struct MeshEpochCoordinator {
     listener: TcpListener,
     anchor: EpochAnchor,
     state: Arc<Mutex<SharedCoordinatorState>>,
-    multi_layer_cfg: Option<Arc<MultiLayerFreivaldsConfig>>,
+    full_delta_mode: Option<Arc<FullDeltaMode>>,
 }
 
 impl MeshEpochCoordinator {
@@ -195,15 +206,14 @@ impl MeshEpochCoordinator {
                 admissions,
                 admitted: Vec::new(),
                 rejected: Vec::new(),
+                full_deltas: Vec::new(),
             })),
-            multi_layer_cfg: None,
+            full_delta_mode: None,
         })
     }
 
-    /// Require every worker `Reveal` frame to carry a valid `MultiLayerFreivaldsProof`
-    /// covering all configured layers (e.g., all 36 `mlp.down_proj` layers of Qwen3-8B).
-    pub fn with_multi_layer_freivalds(mut self, cfg: MultiLayerFreivaldsConfig) -> Self {
-        self.multi_layer_cfg = Some(Arc::new(cfg));
+    pub fn with_full_delta_mode(mut self, mode: FullDeltaMode) -> Self {
+        self.full_delta_mode = Some(Arc::new(mode));
         self
     }
 
@@ -218,7 +228,13 @@ impl MeshEpochCoordinator {
         expected_peers: usize,
         dim: usize,
         basis: Option<&ProtectedBasisMatrix>,
-    ) -> Result<(AggregationReceipt, usize, usize), MeshError> {
+    ) -> Result<EpochOutcome, MeshError> {
+        let mode = self.full_delta_mode.clone().ok_or_else(|| {
+            MeshError::Protocol(
+                "full-delta mode not set: require bound proofs or opt in to legacy compact-only"
+                    .into(),
+            )
+        })?;
         let mut handles = Vec::with_capacity(expected_peers);
         for _ in 0..expected_peers {
             let (stream, _peer) = self.listener.accept()?;
@@ -226,9 +242,9 @@ impl MeshEpochCoordinator {
             let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
             let state = Arc::clone(&self.state);
             let anchor = self.anchor.clone();
-            let ml_cfg = self.multi_layer_cfg.clone();
+            let peer_mode = Arc::clone(&mode);
             handles.push(std::thread::spawn(move || {
-                handle_peer(stream, &anchor, &state, ml_cfg.as_deref())
+                handle_peer(stream, &anchor, &state, &peer_mode)
             }));
         }
         for h in handles {
@@ -249,15 +265,60 @@ impl MeshEpochCoordinator {
                 &ClippedGossipConfig::default(),
             )
             .map_err(|e| MeshError::Protocol(e.to_string()))?;
-        Ok((receipt, admitted_count, rejected_count))
+        Ok(EpochOutcome {
+            receipt,
+            admitted: admitted_count,
+            rejected: rejected_count,
+            delta_soundness: mode.label(),
+            full_deltas: guard.full_deltas.clone(),
+        })
     }
+}
+
+fn check_full_delta(
+    mode: &FullDeltaMode,
+    anchor: &EpochAnchor,
+    worker_id: &Digest32,
+    envelope: &NeoDeltaEnvelope,
+    proof: Option<&BoundMultiLayerProof>,
+) -> Result<(), String> {
+    let policy = match mode {
+        FullDeltaMode::LegacyCompactOnly => {
+            return if envelope.full_delta.is_none() && proof.is_none() {
+                Ok(())
+            } else {
+                Err("legacy compact-only epoch cannot admit a full-delta declaration".into())
+            };
+        }
+        FullDeltaMode::RequireBound(policy) => policy,
+    };
+    let declared = envelope
+        .full_delta
+        .as_ref()
+        .ok_or("missing mandatory full-delta declaration")?;
+    let proof = proof.ok_or("missing mandatory full-delta proof")?;
+    if declared.num_layers as usize != policy.layers.len() {
+        return Err(format!(
+            "declared {} layers, policy requires {}",
+            declared.num_layers,
+            policy.layers.len()
+        ));
+    }
+    let context = multi_layer_mesh_public_digest(
+        anchor.epoch_id,
+        worker_id,
+        &envelope.delta_blob_root,
+        &anchor.protected_basis_root,
+    );
+    verify_bound_delta(proof, &context, &declared.commitment, policy)
+        .map_err(|e| format!("full-delta proof rejected: {e}"))
 }
 
 fn handle_peer(
     mut stream: TcpStream,
     anchor: &EpochAnchor,
     state: &Arc<Mutex<SharedCoordinatorState>>,
-    multi_layer_cfg: Option<&MultiLayerFreivaldsConfig>,
+    full_delta_mode: &FullDeltaMode,
 ) -> Result<(), MeshError> {
     // 1. Authenticated PQ Handshake
     let hello = read_frame(&mut stream)?;
@@ -353,50 +414,32 @@ fn handle_peer(
 
     // 3. Reveal frame + full 7-stage admission with 102-bit FRI STARK verification
     //    (+ optional mandatory live multi-layer Freivalds STARK verification across all L layers).
-    let (envelope, delta_values, multi_layer_proof) = match read_frame(&mut stream)? {
+    let (envelope, delta_values, full_delta_proof) = match read_frame(&mut stream)? {
         MeshFrame::Reveal {
             envelope,
             delta_values,
-            multi_layer_proof,
-        } => (envelope, delta_values, multi_layer_proof),
+            full_delta_proof,
+        } => (envelope, delta_values, full_delta_proof),
         _ => return Err(MeshError::Protocol("expected Reveal".into())),
     };
-    if let Some(cfg) = multi_layer_cfg {
-        let ml_err: Option<String> = match multi_layer_proof.as_ref() {
-            None => Some("missing mandatory MultiLayerFreivaldsProof".into()),
-            Some(proof) => {
-                let ml_digest = multi_layer_mesh_public_digest(
-                    anchor.epoch_id,
-                    &peer_id,
-                    &envelope.delta_blob_root,
-                    &anchor.protected_basis_root,
-                );
-                let q_refs: Vec<&[i32]> = cfg.q_per_layer.iter().map(|q| q.as_slice()).collect();
-                verify_multi_layer_nullspace_stark(
-                    proof,
-                    &ml_digest,
-                    &q_refs,
-                    cfg.max_layer_leak_sq,
-                    cfg.max_wire_sq,
-                    cfg.max_row_leak_sq,
-                )
-                .err()
-                .map(|e| format!("multi-layer Freivalds STARK rejected: {e}"))
-            }
-        };
-        if let Some(reason) = ml_err {
-            let mut guard = state
-                .lock()
-                .map_err(|_| MeshError::Protocol("lock poisoned".into()))?;
-            guard.rejected.push((peer_id, reason.clone()));
-            return write_frame(
-                &mut stream,
-                &MeshFrame::Ack {
-                    accepted: false,
-                    reason: Some(reason),
-                },
-            );
-        }
+    if let Err(reason) = check_full_delta(
+        full_delta_mode,
+        anchor,
+        &peer_id,
+        &envelope,
+        full_delta_proof.as_deref(),
+    ) {
+        let mut guard = state
+            .lock()
+            .map_err(|_| MeshError::Protocol("lock poisoned".into()))?;
+        guard.rejected.push((peer_id, reason.clone()));
+        return write_frame(
+            &mut stream,
+            &MeshFrame::Ack {
+                accepted: false,
+                reason: Some(reason),
+            },
+        );
     }
     let blob: Vec<u8> = delta_values.iter().flat_map(|v| v.to_le_bytes()).collect();
     let engine = StarkUpdateProofEngine;
@@ -414,6 +457,9 @@ fn handle_peer(
         );
         match admit {
             Ok((tau, trust)) => {
+                if let Some(full) = envelope.full_delta {
+                    guard.full_deltas.push((peer_id, full));
+                }
                 guard.admitted.push(AdmittedDelta {
                     worker_id: peer_id,
                     staleness_tau: tau,
@@ -489,6 +535,7 @@ pub fn submit_worker_with_multi_layer_over_tcp(
     measured_wire_drift: f64,
     multi_layer: Option<&MultiLayerWitness>,
 ) -> Result<(bool, Option<String>), MeshError> {
+    let prepared = prepare_full_delta(anchor, kp, &delta_values, multi_layer)?;
     let mut stream = TcpStream::connect_timeout(&addr, IO_TIMEOUT)?;
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
@@ -502,7 +549,7 @@ pub fn submit_worker_with_multi_layer_over_tcp(
         wiregate_vec,
         measured_leak_sq,
         measured_wire_drift,
-        multi_layer,
+        prepared,
     )
 }
 
@@ -569,6 +616,7 @@ pub fn submit_worker_with_multi_layer_over_tls(
         .map_err(|e| MeshError::Protocol(format!("bad tls server name: {e}")))?;
     let conn = rustls::ClientConnection::new(Arc::new(config), name)
         .map_err(|e| MeshError::Protocol(format!("tls client init: {e}")))?;
+    let prepared = prepare_full_delta(anchor, kp, &delta_values, multi_layer)?;
     let tcp = TcpStream::connect_timeout(&addr, IO_TIMEOUT)?;
     let _ = tcp.set_read_timeout(Some(IO_TIMEOUT));
     let _ = tcp.set_write_timeout(Some(IO_TIMEOUT));
@@ -583,8 +631,49 @@ pub fn submit_worker_with_multi_layer_over_tls(
         wiregate_vec,
         measured_leak_sq,
         measured_wire_drift,
-        multi_layer,
+        prepared,
     )
+}
+
+type PreparedFullDelta = (
+    Option<FullDeltaDeclaration>,
+    Option<Box<BoundMultiLayerProof>>,
+);
+
+fn prepare_full_delta(
+    anchor: &EpochAnchor,
+    kp: &PqKeypair,
+    delta_values: &[f64],
+    witness: Option<&MultiLayerWitness>,
+) -> Result<PreparedFullDelta, MeshError> {
+    let Some(ml) = witness else {
+        return Ok((None, None));
+    };
+    let blob: Vec<u8> = delta_values.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let context = multi_layer_mesh_public_digest(
+        anchor.epoch_id,
+        &kp.signer_id(),
+        &hash_domain(b"neo.v1.delta_blob", &blob),
+        &anchor.protected_basis_root,
+    );
+    let refs: Vec<LayerDeltaRef<'_>> = ml
+        .layers
+        .iter()
+        .map(|l| LayerDeltaRef {
+            d_out: l.d_out,
+            d_in: l.d_in,
+            basis_rank_k: l.basis_rank_k,
+            delta_row_major: &l.delta_row_major,
+            q_row_major: &l.q_row_major,
+        })
+        .collect();
+    let (commitment, proof) = prove_bound_delta(&context, &refs)
+        .map_err(|e| MeshError::Protocol(format!("full-delta prove failed: {e}")))?;
+    let declaration = FullDeltaDeclaration {
+        num_layers: refs.len() as u32,
+        commitment,
+    };
+    Ok((Some(declaration), Some(Box::new(proof))))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -598,7 +687,7 @@ fn submit_on_stream<S: std::io::Read + std::io::Write>(
     wiregate_vec: Vec<f32>,
     measured_leak_sq: f64,
     measured_wire_drift: f64,
-    multi_layer: Option<&MultiLayerWitness>,
+    (full_delta, full_delta_proof): PreparedFullDelta,
 ) -> Result<(bool, Option<String>), MeshError> {
     let tier = anchor.assumption_tier;
     let h_dig = hello_signing_digest(anchor.epoch_id, tier, &nonce, &kp.signer_id());
@@ -626,7 +715,12 @@ fn submit_on_stream<S: std::io::Read + std::io::Write>(
 
     let blob: Vec<u8> = delta_values.iter().flat_map(|v| v.to_le_bytes()).collect();
     let blob_root = hash_domain(b"neo.v1.delta_blob", &blob);
-    let commit_hash = compute_commit_hash(&kp.signer_id(), anchor.epoch_id, &blob_root, &nonce);
+    let commit_hash = compute_commit_hash(
+        &kp.signer_id(),
+        anchor.epoch_id,
+        &delta_commit_root(&blob_root, full_delta.as_ref()),
+        &nonce,
+    );
     let mut frame = DeltaCommitFrame {
         epoch_id: anchor.epoch_id,
         worker_id: kp.signer_id(),
@@ -692,6 +786,7 @@ fn submit_on_stream<S: std::io::Read + std::io::Write>(
         ef_residual_commit: hash_domain(b"neo.v1.ef", &nonce),
         wiregate_vec,
         zk_proof,
+        full_delta,
         pq_sig: kp
             .sign_for_tier(tier, b"init")
             .map_err(|e| MeshError::AuthFailed(e.to_string()))?,
@@ -701,49 +796,12 @@ fn submit_on_stream<S: std::io::Read + std::io::Write>(
         .sign_for_tier(tier, &e_dig)
         .map_err(|e| MeshError::AuthFailed(e.to_string()))?;
 
-    let multi_layer_proof = if let Some(ml) = multi_layer {
-        let ml_digest = multi_layer_mesh_public_digest(
-            anchor.epoch_id,
-            &kp.signer_id(),
-            &blob_root,
-            &anchor.protected_basis_root,
-        );
-        let refs: Vec<LayerDeltaRef<'_>> = ml
-            .layers
-            .iter()
-            .map(|l| LayerDeltaRef {
-                d_out: l.d_out,
-                d_in: l.d_in,
-                basis_rank_k: l.basis_rank_k,
-                delta_row_major: &l.delta_row_major,
-                q_row_major: &l.q_row_major,
-            })
-            .collect();
-        match prove_multi_layer_nullspace_stark(
-            ml_digest,
-            &refs,
-            &ml.wire_vals,
-            ml.max_layer_leak_sq,
-            ml.max_wire_sq,
-            ml.max_row_leak_sq,
-        ) {
-            Ok(p) => Some(Box::new(p)),
-            Err(e) => {
-                return Err(MeshError::Protocol(format!(
-                    "multi-layer prove failed: {e}"
-                )))
-            }
-        }
-    } else {
-        None
-    };
-
     write_frame(
         &mut stream,
         &MeshFrame::Reveal {
-            envelope: env,
+            envelope: Box::new(env),
             delta_values,
-            multi_layer_proof,
+            full_delta_proof,
         },
     )?;
     match read_frame(&mut stream)? {
@@ -756,6 +814,7 @@ fn submit_on_stream<S: std::io::Read + std::io::Write>(
 mod tests {
     use super::*;
     use neo_protocol::{EpochMode, PROTOCOL_VERSION, WIREGATE_DIM};
+    use neo_stark::bound_delta::{commit_full_delta, BoundLayerPolicy, DeltaMatrixRef, LayerShape};
 
     #[test]
     fn live_tcp_p2p_epoch_admits_honest_rejects_byzantine_and_forged_handshake() {
@@ -797,8 +856,9 @@ mod tests {
 
         let policy = AdmissionPolicy::default();
         let q31_scale = policy.q31_scale;
-        let coord =
-            MeshEpochCoordinator::bind("127.0.0.1:0", anchor.clone(), policy, regs).unwrap();
+        let coord = MeshEpochCoordinator::bind("127.0.0.1:0", anchor.clone(), policy, regs)
+            .unwrap()
+            .with_full_delta_mode(FullDeltaMode::LegacyCompactOnly);
         let addr = coord.local_addr().unwrap();
 
         let basis = ProtectedBasisMatrix {
@@ -877,7 +937,12 @@ mod tests {
             }
         }
 
-        let (receipt, admitted_cnt, rejected_cnt) = server_thread.join().unwrap().unwrap();
+        let EpochOutcome {
+            receipt,
+            admitted: admitted_cnt,
+            rejected: rejected_cnt,
+            ..
+        } = server_thread.join().unwrap().unwrap();
         assert_eq!(admitted_cnt, 4);
         assert_eq!(rejected_cnt, 1);
         assert_eq!(receipt.admitted_count, 4);
@@ -933,7 +998,8 @@ mod tests {
                 trust_weight: 1.0,
             }],
         )
-        .unwrap();
+        .unwrap()
+        .with_full_delta_mode(FullDeltaMode::LegacyCompactOnly);
         let addr = coord.local_addr().unwrap();
 
         let basis = ProtectedBasisMatrix {
@@ -980,87 +1046,32 @@ mod tests {
         .unwrap();
         assert!(own_ok, "owner keypair must be admitted: {own_reason:?}");
 
-        let (receipt, admitted_cnt, rejected_cnt) = server.join().unwrap().unwrap();
+        let EpochOutcome {
+            receipt,
+            admitted: admitted_cnt,
+            rejected: rejected_cnt,
+            ..
+        } = server.join().unwrap().unwrap();
         assert_eq!(admitted_cnt, 1);
         assert_eq!(rejected_cnt, 1);
         assert_eq!(receipt.admitted_count, 1);
         assert!(receipt.post_merge_orth_leak_sq < 1e-24);
     }
 
-    #[test]
-    fn live_tcp_36_layer_freivalds_admits_honest_and_rejects_downgrade_and_poison() {
-        let num_layers = 36usize;
-        let d_out = 4usize;
-        let d_in = 8usize;
-        let rank_k = 2usize;
-        let dim = d_out * d_in;
+    struct Epoch36 {
+        anchor: EpochAnchor,
+        policy: BoundDeltaPolicy,
+        layers: Vec<LayerDeltaOwned>,
+        basis: ProtectedBasisMatrix,
+        delta: Vec<f64>,
+    }
 
-        let mut q_f64 = vec![0.0f64; d_in * rank_k];
-        q_f64[0] = 1.0;
-        q_f64[3] = 1.0; // orthonormal e0, e1
-
-        // Integer basis Q_l for all 36 layers: columns e0, e1.
-        let mut q_i32 = vec![0i32; d_in * rank_k];
-        q_i32[0] = 1;
-        q_i32[3] = 1;
-        let q_per_layer = vec![q_i32.clone(); num_layers];
-
-        let anchor = EpochAnchor {
-            protocol_version: PROTOCOL_VERSION,
-            epoch_id: 622,
-            assumption_tier: AssumptionTier::T1LatticePq,
-            mode: EpochMode::Normal,
-            base_weights_root: hash_domain(b"neo.mesh.test.base", b"622"),
-            protected_basis_root: hash_domain(b"neo.mesh.test.q", b"q36"),
-            basis_rank_k: rank_k as u32,
-            wiregate_procrustes_root: hash_domain(b"neo.mesh.test.proc", b"p36"),
-            wiregate_ref_centroid: vec![1.0f32; WIREGATE_DIM],
-            leak_bound_b: 1e-4,
-            wire_bound_b: 0.5,
-            challenge_seed: hash_domain(b"neo.mesh.test.chal", b"622"),
-            min_quorum_weight: 1,
-            max_epoch_window_secs: 60,
-            quorum_signatures: vec![],
-        };
-
-        let kps: Vec<PqKeypair> = (0u8..3)
-            .map(|i| PqKeypair::from_seed([i + 71; 32]))
-            .collect();
-        let regs: Vec<WorkerRegistration> = kps
-            .iter()
-            .map(|kp| WorkerRegistration {
-                identity: kp.public_identity().clone(),
-                trust_weight: 1.0,
-            })
-            .collect();
-
-        let policy = AdmissionPolicy::default();
-        let q31_scale = policy.q31_scale;
-        let coord = MeshEpochCoordinator::bind("127.0.0.1:0", anchor.clone(), policy, regs)
-            .unwrap()
-            .with_multi_layer_freivalds(MultiLayerFreivaldsConfig {
-                q_per_layer: q_per_layer.clone(),
-                max_layer_leak_sq: 0,
-                max_wire_sq: 100,
-                max_row_leak_sq: 0,
-            });
-        let addr = coord.local_addr().unwrap();
-
-        let basis = ProtectedBasisMatrix {
-            d_out,
-            d_in,
-            rank_k,
-            q_row_major: q_f64,
-        };
-        let server = std::thread::spawn(move || coord.serve_epoch(3, dim, Some(&basis)));
-
-        let mut delta = vec![0.0f64; dim];
-        for r in 0..d_out {
-            delta[r * d_in + 2] = 0.05;
-        }
-
-        // Honest 36-layer orthogonal quantized deltas (only non-zero in columns 2..d_in).
-        let honest_layers: Vec<LayerDeltaOwned> = (0..num_layers)
+    fn epoch36() -> Epoch36 {
+        let (d_out, d_in, rank_k) = (4usize, 8usize, 2usize);
+        let mut q = vec![0i32; d_in * rank_k];
+        q[0] = 1;
+        q[3] = 1;
+        let layers = (0..36)
             .map(|l| {
                 let mut d = vec![0i32; d_out * d_in];
                 for r in 0..d_out {
@@ -1071,145 +1082,165 @@ mod tests {
                     d_in,
                     basis_rank_k: rank_k,
                     delta_row_major: d,
-                    q_row_major: q_i32.clone(),
+                    q_row_major: q.clone(),
                 }
             })
             .collect();
-
-        // 1. Honest worker submitting full 36-layer MultiLayerFreivaldsProof is admitted.
-        let ml_witness = MultiLayerWitness {
-            layers: honest_layers.clone(),
-            wire_vals: vec![1i32; 8],
-            max_layer_leak_sq: 0,
-            max_wire_sq: 100,
-            max_row_leak_sq: 0,
-        };
-        let (ok0, reason0) = submit_worker_with_multi_layer_over_tcp(
-            addr,
-            &anchor,
-            q31_scale,
-            &kps[0],
-            [0x51; 32],
-            delta.clone(),
-            vec![1.01f32; WIREGATE_DIM],
-            1e-10,
-            0.05,
-            Some(&ml_witness),
-        )
-        .unwrap();
-        assert!(ok0, "honest 36-layer worker must be admitted: {reason0:?}");
-
-        // 2. Downgrade attacker omitting MultiLayerFreivaldsProof is rejected fail-closed.
-        let (ok1, reason1) = submit_worker_over_tcp(
-            addr,
-            &anchor,
-            q31_scale,
-            &kps[1],
-            [0x52; 32],
-            delta.clone(),
-            vec![1.01f32; WIREGATE_DIM],
-            1e-10,
-            0.05,
-        )
-        .unwrap();
-        assert!(!ok1, "missing MultiLayerFreivaldsProof must be rejected");
-        assert!(
-            reason1
-                .as_deref()
-                .unwrap_or("")
-                .contains("missing mandatory MultiLayerFreivaldsProof"),
-            "unexpected downgrade reason: {reason1:?}"
-        );
-
-        // 3. Single-layer poison attacker: submits a tampered 36-layer proof (layer 17 corrupted)
-        //    over raw TCP while passing PQ handshake + Commit + last-layer sketch.
-        let kp2 = &kps[2];
-        let nonce2 = [0x53; 32];
-        let mut stream = TcpStream::connect(addr).unwrap();
-        let tier = anchor.assumption_tier;
-        let h_dig = hello_signing_digest(anchor.epoch_id, tier, &nonce2, &kp2.signer_id());
-        let h_sig = kp2.sign_for_tier(tier, &h_dig).unwrap();
-        write_frame(
-            &mut stream,
-            &MeshFrame::PeerHello {
-                epoch_id: anchor.epoch_id,
-                assumption_tier: tier,
-                identity: kp2.public_identity().clone(),
-                nonce: nonce2,
-                sig: h_sig,
+        let mut delta = vec![0.0f64; d_out * d_in];
+        for r in 0..d_out {
+            delta[r * d_in + 2] = 0.05;
+        }
+        Epoch36 {
+            anchor: EpochAnchor {
+                protocol_version: PROTOCOL_VERSION,
+                epoch_id: 622,
+                assumption_tier: AssumptionTier::T1LatticePq,
+                mode: EpochMode::Normal,
+                base_weights_root: hash_domain(b"neo.mesh.test.base", b"622"),
+                protected_basis_root: hash_domain(b"neo.mesh.test.q", b"q36"),
+                basis_rank_k: rank_k as u32,
+                wiregate_procrustes_root: hash_domain(b"neo.mesh.test.proc", b"p36"),
+                wiregate_ref_centroid: vec![1.0f32; WIREGATE_DIM],
+                leak_bound_b: 1e-4,
+                wire_bound_b: 0.5,
+                challenge_seed: hash_domain(b"neo.mesh.test.chal", b"622"),
+                min_quorum_weight: 1,
+                max_epoch_window_secs: 60,
+                quorum_signatures: vec![],
             },
-        )
-        .unwrap();
-        assert!(matches!(
-            read_frame(&mut stream).unwrap(),
-            MeshFrame::Ack { accepted: true, .. }
-        ));
-        let blob: Vec<u8> = delta.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let blob_root = hash_domain(b"neo.v1.delta_blob", &blob);
-        let commit_hash =
-            compute_commit_hash(&kp2.signer_id(), anchor.epoch_id, &blob_root, &nonce2);
-        let mut cframe = DeltaCommitFrame {
-            epoch_id: anchor.epoch_id,
-            worker_id: kp2.signer_id(),
-            commit_hash,
-            pq_sig: kp2.sign_for_tier(tier, b"init").unwrap(),
-        };
-        let f_dig = commit_frame_signing_digest(&cframe);
-        cframe.pq_sig = kp2.sign_for_tier(tier, &f_dig).unwrap();
-        write_frame(&mut stream, &MeshFrame::Commit(cframe)).unwrap();
-        assert!(matches!(
-            read_frame(&mut stream).unwrap(),
-            MeshFrame::Ack { accepted: true, .. }
-        ));
+            policy: BoundDeltaPolicy {
+                layers: vec![
+                    BoundLayerPolicy {
+                        shape: LayerShape {
+                            d_out,
+                            d_in,
+                            basis_rank_k: rank_k,
+                        },
+                        q_row_major: q.clone(),
+                    };
+                    36
+                ],
+                max_layer_leak_sq: 0,
+                max_row_leak_sq: 0,
+            },
+            layers,
+            basis: ProtectedBasisMatrix {
+                d_out,
+                d_in,
+                rank_k,
+                q_row_major: q.iter().map(|&v| f64::from(v)).collect(),
+            },
+            delta,
+        }
+    }
 
-        let wg = vec![1.01f32; WIREGATE_DIM];
-        let pub_in = ZkNullSpacePublicInputs {
-            epoch_id: anchor.epoch_id,
-            delta_blob_root: blob_root,
-            protected_basis_root: anchor.protected_basis_root,
-            wiregate_procrustes_root: anchor.wiregate_procrustes_root,
-            wiregate_vec_q31: quantize_wiregate_q31(&wg, q31_scale).unwrap(),
-            leak_bound_q31: quantize_bound_q31(anchor.leak_bound_b, q31_scale).unwrap(),
-            wire_bound_q31: quantize_bound_q31(anchor.wire_bound_b, q31_scale).unwrap(),
-        };
-        let engine = StarkUpdateProofEngine;
-        let zk_proof = engine
-            .generate_proof(
-                &pub_in,
-                &NullSpaceProofWitness {
-                    measured_leak_q31: 0,
-                    measured_wire_q31: 0,
-                    witness_commit: hash_domain(b"neo.v1.witness", &blob_root),
-                },
-            )
-            .unwrap();
-        let mut env = NeoDeltaEnvelope {
-            epoch_id: anchor.epoch_id,
-            base_epoch_id: anchor.epoch_id,
-            worker_id: kp2.signer_id(),
-            commit_nonce: nonce2,
-            biscuit_grant: format!("neo-grant-epoch-{}", anchor.epoch_id).into_bytes(),
-            local_steps_k: 4,
-            dataset_commit: hash_domain(b"neo.v1.dataset", &nonce2),
-            toploc_digests: vec![hash_domain(b"neo.v1.toploc", &blob_root)],
-            checkpoint_tree_root: hash_domain(b"neo.v1.ckpt", &blob_root),
-            codec: DeltaCodec::SparseLoCoTopK,
-            delta_blob_root: blob_root,
-            ef_residual_commit: hash_domain(b"neo.v1.ef", &nonce2),
-            wiregate_vec: wg,
-            zk_proof,
-            pq_sig: kp2.sign_for_tier(tier, b"init").unwrap(),
-        };
-        let e_dig = envelope_signing_digest(&env).unwrap();
-        env.pq_sig = kp2.sign_for_tier(tier, &e_dig).unwrap();
+    fn run_epoch36(
+        mode: FullDeltaMode,
+        submissions: Vec<Option<Vec<LayerDeltaOwned>>>,
+    ) -> (Vec<(bool, String)>, EpochOutcome) {
+        let e = epoch36();
+        let kps: Vec<PqKeypair> = (0..submissions.len())
+            .map(|i| PqKeypair::from_seed([i as u8 + 71; 32]))
+            .collect();
+        let regs = kps
+            .iter()
+            .map(|kp| WorkerRegistration {
+                identity: kp.public_identity().clone(),
+                trust_weight: 1.0,
+            })
+            .collect();
+        let policy = AdmissionPolicy::default();
+        let scale = policy.q31_scale;
+        let coord = MeshEpochCoordinator::bind("127.0.0.1:0", e.anchor.clone(), policy, regs)
+            .unwrap()
+            .with_full_delta_mode(mode);
+        let addr = coord.local_addr().unwrap();
+        let (peers, dim, basis) = (kps.len(), e.delta.len(), e.basis);
+        let server = std::thread::spawn(move || coord.serve_epoch(peers, dim, Some(&basis)));
+        let replies = kps
+            .iter()
+            .zip(submissions)
+            .enumerate()
+            .map(|(i, (kp, layers))| {
+                let witness = layers.map(|layers| MultiLayerWitness { layers });
+                let (ok, reason) = submit_worker_with_multi_layer_over_tcp(
+                    addr,
+                    &e.anchor,
+                    scale,
+                    kp,
+                    [i as u8 + 1; 32],
+                    e.delta.clone(),
+                    vec![1.01f32; WIREGATE_DIM],
+                    1e-10,
+                    0.05,
+                    witness.as_ref(),
+                )
+                .unwrap();
+                (ok, reason.unwrap_or_default())
+            })
+            .collect();
+        (replies, server.join().unwrap().unwrap())
+    }
 
-        let ml_digest = multi_layer_mesh_public_digest(
-            anchor.epoch_id,
-            &kp2.signer_id(),
-            &blob_root,
-            &anchor.protected_basis_root,
+    #[test]
+    fn live_tcp_36_layers_admits_honest_and_rejects_missing_partial_and_dishonest() {
+        let e = epoch36();
+        let mut poisoned = e.layers.clone();
+        poisoned[17].delta_row_major[8] = 50;
+        let (replies, out) = run_epoch36(
+            FullDeltaMode::RequireBound(e.policy),
+            vec![
+                Some(e.layers.clone()),
+                None,
+                Some(e.layers[..35].to_vec()),
+                Some(poisoned),
+            ],
         );
-        let refs: Vec<LayerDeltaRef<'_>> = honest_layers
+        assert!(replies[0].0, "{}", replies[0].1);
+        assert!(!replies[1].0 && replies[1].1.contains("missing mandatory full-delta"));
+        assert!(!replies[2].0 && replies[2].1.contains("declared 35 layers"));
+        assert!(!replies[3].0 && replies[3].1.contains("layer 17"));
+        assert_eq!((out.admitted, out.rejected), (1, 3));
+        assert_eq!(out.delta_soundness, "bound-full-delta-v3");
+        let held: Vec<DeltaMatrixRef<'_>> = e
+            .layers
+            .iter()
+            .map(|l| DeltaMatrixRef {
+                d_out: l.d_out,
+                d_in: l.d_in,
+                delta_row_major: &l.delta_row_major,
+            })
+            .collect();
+        assert_eq!(out.full_deltas.len(), 1);
+        assert_eq!(
+            out.full_deltas[0].1.commitment,
+            commit_full_delta(&held).unwrap()
+        );
+    }
+
+    #[test]
+    fn legacy_mode_is_explicit_and_labelled() {
+        let e = epoch36();
+        let (replies, out) =
+            run_epoch36(FullDeltaMode::LegacyCompactOnly, vec![None, Some(e.layers)]);
+        assert!(replies[0].0, "{}", replies[0].1);
+        assert!(!replies[1].0);
+        assert_eq!(out.delta_soundness, "legacy-compact-only");
+        assert!(out.full_deltas.is_empty());
+
+        let e = epoch36();
+        let unset =
+            MeshEpochCoordinator::bind("127.0.0.1:0", e.anchor, AdmissionPolicy::default(), vec![])
+                .unwrap();
+        assert!(unset.serve_epoch(0, e.delta.len(), None).is_err());
+    }
+
+    #[test]
+    fn proof_replayed_under_another_envelope_is_rejected() {
+        let e = epoch36();
+        let kp = PqKeypair::from_seed([71; 32]);
+        let refs: Vec<LayerDeltaRef<'_>> = e
+            .layers
             .iter()
             .map(|l| LayerDeltaRef {
                 d_out: l.d_out,
@@ -1219,37 +1250,51 @@ mod tests {
                 q_row_major: &l.q_row_major,
             })
             .collect();
-        let mut tampered_proof =
-            prove_multi_layer_nullspace_stark(ml_digest, &refs, &[1i32; 8], 0, 100, 0).unwrap();
-        // Corrupt a single entry in layer 17's spot-audited row to simulate hidden-layer poisoning.
-        tampered_proof.layer_proofs[17].1.spot_audits[0].row_vals[0] = 77;
-        write_frame(
-            &mut stream,
-            &MeshFrame::Reveal {
-                envelope: env,
-                delta_values: delta,
-                multi_layer_proof: Some(Box::new(tampered_proof)),
-            },
-        )
-        .unwrap();
-        match read_frame(&mut stream).unwrap() {
-            MeshFrame::Ack {
-                accepted: false,
-                reason,
-            } => assert!(
-                reason
-                    .as_deref()
-                    .unwrap_or("")
-                    .contains("multi-layer Freivalds STARK rejected"),
-                "unexpected poison reason: {reason:?}"
-            ),
-            other => panic!("expected layer-17 poison rejection, got {other:?}"),
-        }
-
-        let (receipt, admitted_cnt, rejected_cnt) = server.join().unwrap().unwrap();
-        assert_eq!(admitted_cnt, 1);
-        assert_eq!(rejected_cnt, 2);
-        assert_eq!(receipt.admitted_count, 1);
-        assert!(receipt.post_merge_orth_leak_sq < 1e-24);
+        let blob_root = [3u8; 32];
+        let ctx = multi_layer_mesh_public_digest(
+            e.anchor.epoch_id,
+            &kp.signer_id(),
+            &blob_root,
+            &e.anchor.protected_basis_root,
+        );
+        let (commitment, proof) = prove_bound_delta(&ctx, &refs).unwrap();
+        let env = NeoDeltaEnvelope {
+            epoch_id: e.anchor.epoch_id,
+            base_epoch_id: e.anchor.epoch_id,
+            worker_id: kp.signer_id(),
+            commit_nonce: [0; 32],
+            biscuit_grant: vec![],
+            local_steps_k: 1,
+            dataset_commit: [0; 32],
+            toploc_digests: vec![],
+            checkpoint_tree_root: [0; 32],
+            codec: DeltaCodec::SparseLoCoTopK,
+            delta_blob_root: blob_root,
+            ef_residual_commit: [0; 32],
+            wiregate_vec: vec![],
+            zk_proof: vec![],
+            full_delta: Some(FullDeltaDeclaration {
+                num_layers: 36,
+                commitment,
+            }),
+            pq_sig: kp.sign_for_tier(AssumptionTier::T1LatticePq, b"x").unwrap(),
+        };
+        let mode = FullDeltaMode::RequireBound(e.policy.clone());
+        let check = |worker: &Digest32, env: &NeoDeltaEnvelope| {
+            check_full_delta(&mode, &e.anchor, worker, env, Some(&proof))
+        };
+        check(&kp.signer_id(), &env).unwrap();
+        assert!(check(&[5; 32], &env).is_err());
+        let mut other_blob = env.clone();
+        other_blob.delta_blob_root[0] ^= 1;
+        assert!(check(&kp.signer_id(), &other_blob).is_err());
+        let mut other_delta = env;
+        other_delta.full_delta = Some(FullDeltaDeclaration {
+            num_layers: 36,
+            commitment: [4; 32],
+        });
+        assert!(check(&kp.signer_id(), &other_delta)
+            .unwrap_err()
+            .contains("different delta commitment"));
     }
 }

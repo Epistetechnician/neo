@@ -413,6 +413,7 @@ mod tests {
             ef_residual_commit: [0xAA; 32],
             wiregate_vec,
             zk_proof,
+            full_delta: None,
             pq_sig: frame.pq_sig.clone(),
         };
         let env_digest = envelope_signing_digest(&env).unwrap();

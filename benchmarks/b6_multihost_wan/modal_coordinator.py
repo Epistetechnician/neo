@@ -38,6 +38,7 @@ def serve(spec: dict, expected_peers: int) -> dict:
                 "--bind", "0.0.0.0:9401",
                 "--out", "/tmp/receipt.json",
                 "--expected-peers", str(expected_peers),
+                *([] if spec.get("multi_layer_freivalds") else ["--legacy-compact-only"]),
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

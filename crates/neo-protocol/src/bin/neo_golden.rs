@@ -46,6 +46,7 @@ fn main() {
         ef_residual_commit: [0x88u8; 32],
         wiregate_vec: wg_vec,
         zk_proof: vec![0x99u8; 48],
+        full_delta: None,
         pq_sig: PqSignature {
             scheme: PqSignatureScheme::Ed25519MlDsa65,
             signer_id: worker_id,

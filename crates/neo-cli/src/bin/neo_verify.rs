@@ -3,7 +3,9 @@
 use std::fs;
 use std::process::ExitCode;
 
-use neo_cli::{verify_epoch_bundle, verify_epoch_bundle_with_pq_agg, EpochReceiptBundle};
+use neo_cli::{
+    verify_epoch_bundle, verify_epoch_bundle_with_pq_agg, EpochReceiptBundle, BOUND_DELTA_LABEL,
+};
 use neo_custody::{
     AppleSepAnchorBundle, AppleSepAnchorVerifier, ExternalCommandAppleSepVerifier,
     ExternalCommandPqSigAggVerifier, PqSigAggPolicy,
@@ -13,6 +15,7 @@ struct CliArgs<'a> {
     bundle_path: &'a str,
     pq_agg_verifier_cmd: Option<&'a str>,
     pq_agg_allow_small_batch: bool,
+    require_bound_delta: bool,
     sep_anchor_path: Option<&'a str>,
     sep_verifier_cmd: Option<&'a str>,
 }
@@ -24,6 +27,7 @@ fn parse_args(args: &[String]) -> Result<CliArgs<'_>, String> {
     let bundle_path = args[1].as_str();
     let mut pq_agg_verifier_cmd = None;
     let mut pq_agg_allow_small_batch = false;
+    let mut require_bound_delta = false;
     let mut sep_anchor_path = None;
     let mut sep_verifier_cmd = None;
 
@@ -32,6 +36,11 @@ fn parse_args(args: &[String]) -> Result<CliArgs<'_>, String> {
         let flag = args[i].as_str();
         if flag == "--pq-agg-allow-small-batch" {
             pq_agg_allow_small_batch = true;
+            i += 1;
+            continue;
+        }
+        if flag == "--require-bound-delta" {
+            require_bound_delta = true;
             i += 1;
             continue;
         }
@@ -61,6 +70,7 @@ fn parse_args(args: &[String]) -> Result<CliArgs<'_>, String> {
         bundle_path,
         pq_agg_verifier_cmd,
         pq_agg_allow_small_batch,
+        require_bound_delta,
         sep_anchor_path,
         sep_verifier_cmd,
     })
@@ -73,7 +83,7 @@ fn main() -> ExitCode {
         Err(msg) => {
             eprintln!("{msg}");
             eprintln!(
-                "Usage: neo_verify <receipt_bundle.json> [--pq-agg-verifier-cmd <verifier_bin>] [--pq-agg-allow-small-batch] [--sep-anchor <sep_anchor.json> --sep-verifier-cmd <abzu_sep_verify>]"
+                "Usage: neo_verify <receipt_bundle.json> [--pq-agg-verifier-cmd <verifier_bin>] [--pq-agg-allow-small-batch] [--require-bound-delta] [--sep-anchor <sep_anchor.json> --sep-verifier-cmd <abzu_sep_verify>]"
             );
             return ExitCode::from(2);
         }
@@ -121,6 +131,17 @@ fn main() -> ExitCode {
         return ExitCode::from(1);
     }
 
+    let delta_soundness = bundle.delta_soundness();
+    if delta_soundness != BOUND_DELTA_LABEL {
+        if cli.require_bound_delta {
+            eprintln!("REJECTED: delta soundness is {delta_soundness}");
+            return ExitCode::from(1);
+        }
+        eprintln!(
+            "WARNING: {delta_soundness}: only sampled delta rows are bound to the commitment"
+        );
+    }
+
     let pq_summary = match &bundle.pq_sig_agg_receipt {
         Some(agg) => format!(
             " pq_agg=verified(n={},regime={:?},wire={}B)",
@@ -151,7 +172,7 @@ fn main() -> ExitCode {
         match verifier.verify_sep_anchor(&sep_anchor, &bundle_digest_hex) {
             Ok(v) => {
                 println!(
-                    "VERIFIED epoch={} admitted={} decision={:?} leak={:.3e}{} sep_key_id={} sep_model={} sep_counter={}",
+                    "VERIFIED epoch={} admitted={} decision={:?} leak={:.3e}{} delta_soundness={delta_soundness} sep_key_id={} sep_model={} sep_counter={}",
                     bundle.anchor.epoch_id,
                     bundle.admitted_count,
                     bundle.promotion_verdict.decision,
@@ -171,7 +192,7 @@ fn main() -> ExitCode {
     }
 
     println!(
-        "VERIFIED epoch={} admitted={} decision={:?} leak={:.3e}{}",
+        "VERIFIED epoch={} admitted={} decision={:?} leak={:.3e}{} delta_soundness={delta_soundness}",
         bundle.anchor.epoch_id,
         bundle.admitted_count,
         bundle.promotion_verdict.decision,
@@ -197,6 +218,9 @@ mod tests {
         assert!(basic.pq_agg_verifier_cmd.is_none());
         assert!(!basic.pq_agg_allow_small_batch);
         assert!(basic.sep_anchor_path.is_none());
+        assert!(!basic.require_bound_delta);
+        let strict = s(&["neo_verify", "b.json", "--require-bound-delta"]);
+        assert!(parse_args(&strict).expect("strict").require_bound_delta);
 
         let a2 = s(&[
             "neo_verify",

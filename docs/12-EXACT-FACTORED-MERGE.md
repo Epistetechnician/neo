@@ -32,10 +32,11 @@ It checks every signature, commitment and budget, recomputes the sum, and fails 
 
 ## 3. Checking the published weights
 
-The policy can also name a base model: a fingerprint of its weights and one tensor name per layer.
+The policy can also name a base model: a fingerprint of its weights, one tensor name per layer, and a leak limit for the published weights.
 
 ```json
-"base_model": { "root_hex": "...", "tensor_names": ["model.layers.0.mlp.down_proj.weight", "..."] }
+"base_model": { "root_hex": "...", "tensor_names": ["model.layers.0.mlp.down_proj.weight", "..."],
+                "max_final_leak_sq": 1e-5 }
 ```
 
 `neo_full_merge --model-root <dir>` prints the fingerprint of a folder of `safetensors` files. It covers every tensor's name, type, shape and bytes, and does not depend on how tensors are split into files. It is part of the policy digest, so every worker signs for the same base.
@@ -45,18 +46,36 @@ neo_full_merge spec.json receipt.json receipt.updates --base base_dir --write ne
 neo_full_merge spec.json receipt.json receipt.updates --base base_dir --final published_dir --final-root <hex>
 ```
 
-The first writes the merged model. The second recomputes it and fails if any published tensor differs. Named tensors must equal base plus average; every other tensor must equal the base. Each weight is computed as `f64(base) + sum * 2^-scale / N`, rounded to `f32`, then to `bfloat16`, with ties to even at each step. These are fixed IEEE operations with no accumulation, so the order of work does not matter.
+The first writes the merged model. The second recomputes it and fails if any published tensor differs. Named tensors must equal base plus average, rounded as below; every other tensor must equal the base.
 
-**Rounding undoes most of the leak bound.** The checker also reports leak and norm for the weights as rounded. On `Qwen3-4B` base weights with four synthetic updates (36 layers of `2560x9728`, rank 32, basis rank 288), rounding changed about a third of the weights in each layer:
+### Rounding
 
-| Largest over 36 layers | Average before rounding | Published `bfloat16` weights |
+Rounding each weight to the nearest `bfloat16` value puts part of the change back into the protected directions. The published weights are therefore rounded so that these errors cancel. For each row, with target `t = f64(base) + sum * 2^-scale / N`:
+
+1. Round every weight to nearest: `f64` to `f32` to `bfloat16`, ties to even. Track `g`, the sum of `error_j * Q_j`.
+2. Order weights by the exponent of that value, largest first, then by index.
+3. Visit weights in that order with strength `m` = 10 and 100 over the whole row, then 1e3, 1e4, 1e5 and 1e6 over the last quarter. For weight `j`, let `h = g . Q_j - error_j * |Q_j|^2` and re-round `t_j - m * h / (1 + m * |Q_j|^2)`, moving at most 8 steps from the target. Update `g`.
+
+A low strength first fixes most of the leak where it costs little. The high strengths then use the finest weights to remove what is left. Dot products use eight running sums, added in order, so the result is fixed by IEEE arithmetic and the checker reproduces it bit for bit. A publisher cannot choose a different rounding. A second implementation in `python/tests/test_factored_merge.py` gives the same bits.
+
+`neo_full_merge` measures the leak of the rounded change, `published - base`, and fails if any layer is over `max_final_leak_sq`.
+
+### Measured
+
+`Qwen3-4B` base weights, 36 layers of `2560x9728`, four synthetic rank-32 updates. The protected basis of each layer is the top 288 directions of its own `down_proj` inputs on 4,096 tokens. The two rounding rows are ranges over the eight layers compared (0, 5, 10, 15, 20, 25, 30, 35).
+
+| | Leak per layer | Total change per layer |
 | :--- | ---: | ---: |
-| Leak `\|\|W * Q\|\|^2` | 1.7e-10 | 3.6e-4 |
-| Norm `\|\|W\|\|^2` | 0.031 | 0.030 |
+| Average before rounding | 1.7e-10 | 0.031 |
+| Nearest rounding | 2.3e-4 to 3.3e-4 | 0.026 to 0.029 |
+| Cancelling rounding | 2.4e-8 to 2.2e-7 | 0.029 to 0.034 |
+| Cancelling rounding, worst of all 36 | 3.6e-6 | 0.042 |
 
-So about 1.2% of the published change lies in the protected directions, against 3% for a random change of the same size. The leak budget applies before rounding; the rounded figure is reported and not limited. The archived 8B receipts also measure leak before rounding. Their benchmark scores were measured on rounded weights.
+On 1,024 tokens not used for the basis, the output change that passes through the protected directions fell 6 to 76 times compared with nearest rounding. The total output change stayed about the same, because these synthetic updates act mostly outside the protected directions. No benchmark was run on the rounded model.
 
-The 4B check read 8.0 GB of weights and used up to 1.9 GB of memory. It took 8 to 21 s with the files cached, and up to 4 minutes when they had to come from a busy disk. PyTorch gave the same `bfloat16` values on the three layers compared. Flipping one bit of one published weight made the check fail.
+Writing the 4B model took 117 s and checking it 144 s, with 2.0 GB peak memory and up to 8 threads on a busy M4 Max. The 8B shapes have about twice as many weights.
+
+The archived 8B receipts measure leak before nearest rounding, so their leak figures do not describe the published weights. Their benchmark scores were measured on rounded weights.
 
 ## 4. Measured cost of the merge
 
@@ -81,6 +100,7 @@ Frames are JSON with base64 factors under the 64 MiB cap, which fits rank 42 at 
 - **Nothing is hidden.** Everyone with the archive can read each worker's update. The general proof is not zero-knowledge either.
 - **The full merge is a plain average.** Clipped gossip applies only to the compact values. A bad but in-budget update is limited by the norm budget, not removed.
 - **Omission.** The receipt shows who was merged. It does not show who was refused or ignored.
+- **Leak after rounding.** It is small, not zero, and depends on the weights and the basis. Loading the published weights in another format rounds them again and is not covered.
 - **Final weights.** Only `safetensors` weights are checked, and updated tensors must be `bfloat16`. Config, tokenizer and code files are not. The check does not show that the base model is a good one, only that it is the one named in the policy.
 - **Basis.** The leak is relative to the basis in the policy. Nothing here shows how that basis was chosen.
 - **Archived epochs.** The Modal scripts for past epochs do not use this path. They now stop on a delta hash mismatch, where they used to record it and merge anyway. No promoted epoch had a mismatch.

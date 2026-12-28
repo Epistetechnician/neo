@@ -17,6 +17,7 @@ use std::path::Path;
 pub struct BaseModelSpec {
     pub root_hex: String,
     pub tensor_names: Vec<String>,
+    pub max_final_leak_sq: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -76,7 +77,8 @@ impl FactoredSpec {
             buf.extend_from_slice(&(text.len() as u64).to_le_bytes());
             buf.extend_from_slice(text.as_bytes());
         }
-        hash_domain(b"neo.v5.factored_policy", &buf)
+        buf.extend_from_slice(&base.max_final_leak_sq.to_bits().to_le_bytes());
+        hash_domain(b"neo.v6.factored_policy", &buf)
     }
 
     pub fn basis_root(&self, compact_basis_bytes: &[u8]) -> Digest32 {

@@ -1,8 +1,7 @@
+use crate::leak_rounding::{bf16_value, power_of_two, LeakRounder};
 use neo_mesh::factored::{ArchivedUpdate, BaseModelSpec, FactoredMode};
 use neo_protocol::{hash_domain, Digest32};
-use neo_stark::factored_delta::{
-    parallel_map, sum_rows, FactoredDelta, FactoredLayer, FactoredLayerPolicy,
-};
+use neo_stark::factored_delta::{parallel_map, sum_rows, FactoredDelta, FactoredLayer};
 use serde::de::{Error as _, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
@@ -228,82 +227,43 @@ impl Model {
     }
 }
 
-pub fn round_bf16(x: f64) -> Option<u16> {
-    let bits = (x as f32).to_bits();
-    let (keep, rest) = ((bits >> 16) as u16, bits & 0xFFFF);
-    let up = rest > 0x8000 || (rest == 0x8000 && keep & 1 == 1);
-    let out = keep + u16::from(up && (bits & 0x7F80_0000) != 0x7F80_0000);
-    ((out & 0x7F80) != 0x7F80).then_some(out)
-}
-
 fn add_update(
     name: &str,
-    base: &mut [u8],
+    base: &[u8],
     parts: &[&FactoredLayer],
     scale_log2: u32,
-) -> Result<(), String> {
-    let unit = 1023u64
-        .checked_sub(u64::from(scale_log2))
-        .filter(|&e| e > 0)
-        .map(|e| f64::from_bits(e << 52))
-        .ok_or("scale is out of range")?;
+    rounder: &LeakRounder,
+) -> Result<(Vec<u8>, f64, f64), String> {
+    let unit = power_of_two(-(scale_log2 as i32));
     let divisor = parts.len() as f64;
-    let d_in = parts[0].d_in;
-    let mut rows = base.chunks_exact_mut(d_in * 2);
-    let mut ok = true;
+    let mut rows = base.chunks_exact(parts[0].d_in * 2);
+    let mut out = Some(Vec::with_capacity(base.len()));
+    let (mut leak_sq, mut norm_sq) = (0.0, 0.0);
     sum_rows(parts, |sum| {
-        for (slot, &s) in rows
-            .next()
-            .into_iter()
-            .flat_map(|r| r.chunks_exact_mut(2))
+        let (Some(bytes), Some(row)) = (out.as_mut(), rows.next()) else {
+            return;
+        };
+        let old: Vec<f64> = row
+            .chunks_exact(2)
+            .map(|b| bf16_value(u16::from_le_bytes([b[0], b[1]])))
+            .collect();
+        let target: Vec<f64> = old
+            .iter()
             .zip(sum)
-        {
-            let old = f32::from_bits(u32::from(u16::from_le_bytes([slot[0], slot[1]])) << 16);
-            match round_bf16(f64::from(old) + s as f64 * unit / divisor) {
-                Some(v) => slot.copy_from_slice(&v.to_le_bytes()),
-                None => ok = false,
+            .map(|(old, &s)| old + s as f64 * unit / divisor)
+            .collect();
+        match rounder.round_row(&target) {
+            Some(new) => {
+                let (leak, norm) = rounder.leak_and_norm(&old, &new);
+                leak_sq += leak;
+                norm_sq += norm;
+                bytes.extend(new.iter().flat_map(|v| v.to_le_bytes()));
             }
+            None => out = None,
         }
     });
-    if ok {
-        Ok(())
-    } else {
-        Err(format!("tensor {name} has a non-finite weight"))
-    }
-}
-
-fn bf16_at(bytes: &[u8]) -> f64 {
-    let bits = u16::from_le_bytes([bytes[0], bytes[1]]);
-    f64::from(f32::from_bits(u32::from(bits) << 16))
-}
-
-fn rounded_leak_and_norm(
-    before: &[u8],
-    after: &[u8],
-    layer: &FactoredLayerPolicy,
-    q_scale_log2: u32,
-) -> (f64, f64) {
-    let (d_in, k) = (layer.shape.d_in, layer.shape.basis_rank_k);
-    let (mut leak, mut norm) = (0.0, 0.0);
-    let mut dots = vec![0f64; k];
-    for (old, new) in before
-        .chunks_exact(d_in * 2)
-        .zip(after.chunks_exact(d_in * 2))
-    {
-        dots.fill(0.0);
-        let cells = old.chunks_exact(2).zip(new.chunks_exact(2));
-        for ((a, b), q) in cells.zip(layer.q_row_major.chunks_exact(k)) {
-            let change = bf16_at(b) - bf16_at(a);
-            if change != 0.0 {
-                norm += change * change;
-                for (dot, &q) in dots.iter_mut().zip(q) {
-                    *dot += change * f64::from(q);
-                }
-            }
-        }
-        leak += dots.iter().map(|d| d * d).sum::<f64>();
-    }
-    (leak / (f64::from(q_scale_log2) * 2.0).exp2(), norm)
+    out.map(|bytes| (bytes, leak_sq, norm_sq))
+        .ok_or_else(|| format!("tensor {name} has a non-finite weight"))
 }
 
 fn copy_model(base_dir: &Path, out: &Path) -> Result<(), String> {
@@ -382,15 +342,20 @@ pub fn final_weights(
             }
             Some(&layer) => {
                 let old = t.read()?;
-                let mut bytes = old.clone();
                 let parts: Vec<&FactoredLayer> = deltas.iter().map(|d| &d.layers[layer]).collect();
-                add_update(name, &mut bytes, &parts, mode.policy.scale_log2)?;
-                if let Some(out) = write {
-                    write_tensor(out, t, &bytes)?;
+                let rounder = LeakRounder::new(&layers[layer], mode.policy.q_scale_log2);
+                let (new, leak_sq, norm_sq) =
+                    add_update(name, &old, &parts, mode.policy.scale_log2, &rounder)?;
+                if leak_sq.is_nan() || leak_sq > spec.max_final_leak_sq {
+                    return Err(format!(
+                        "tensor {name} leaks {leak_sq:e} after rounding, over the limit of {:e}",
+                        spec.max_final_leak_sq
+                    ));
                 }
-                let size =
-                    rounded_leak_and_norm(&old, &bytes, &layers[layer], mode.policy.q_scale_log2);
-                (hash_bytes(&old), hash_bytes(&bytes), size)
+                if let Some(out) = write {
+                    write_tensor(out, t, &new)?;
+                }
+                (hash_bytes(&old), hash_bytes(&new), (leak_sq, norm_sq))
             }
         };
         if let Some(p) = published.as_ref().and_then(|p| p.tensors.get(name)) {
@@ -424,32 +389,6 @@ pub fn final_weights(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn value(bits: u16) -> f64 {
-        f64::from(f32::from_bits(u32::from(bits) << 16))
-    }
-
-    #[test]
-    fn rounding_keeps_every_bf16_value_and_picks_the_nearest_with_ties_to_even() {
-        for bits in 0..=u16::MAX {
-            if bits & 0x7F80 == 0x7F80 {
-                assert_eq!(round_bf16(value(bits)), None);
-                continue;
-            }
-            assert_eq!(round_bf16(value(bits)), Some(bits));
-            let next = bits + 1;
-            if next & 0x7F80 == 0x7F80 {
-                continue;
-            }
-            let (a, b) = (value(bits), value(next));
-            let even = if bits & 1 == 0 { bits } else { next };
-            assert_eq!(round_bf16(a + (b - a) * 0.5), Some(even));
-            assert_eq!(round_bf16(a + (b - a) * 0.4375), Some(bits));
-            assert_eq!(round_bf16(a + (b - a) * 0.5625), Some(next));
-        }
-        assert_eq!(round_bf16(f64::MAX), None);
-        assert_eq!(round_bf16(f64::from(f32::MAX)), None);
-    }
 
     fn file(header: &str, data: &[u8]) -> Result<Vec<(String, Tensor)>, String> {
         use std::sync::atomic::{AtomicU32, Ordering};

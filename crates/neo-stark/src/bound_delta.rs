@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub const RATE_INV: usize = 4;
 pub const COLUMN_QUERIES: usize = 189;
 pub const COMBINATIONS: usize = 3;
+pub const RANGE_SUBSETS: usize = 136;
 pub const MAX_CODE_LEN: usize = 1 << 20;
 const HASH_BLOCK_ROWS: usize = 64;
 
@@ -52,6 +53,7 @@ pub struct BoundLayerProof {
     pub shape: LayerShape,
     pub column_root: Digest32,
     pub residual: Vec<i64>,
+    pub range_sums: Vec<i64>,
     pub combinations: Vec<Vec<Fp>>,
     pub columns: Vec<ColumnOpening>,
 }
@@ -77,8 +79,13 @@ pub fn soundness_error_log2(d_in: usize) -> Result<f64, StarkError> {
     let miss = (1.0 + d_in as f64 / n) / 2.0;
     let query = COLUMN_QUERIES as f64 * miss.log2();
     let algebra = COMBINATIONS as f64 * ((n + 1.0) / GOLDILOCKS_P as f64).log2();
-    let hi = query.max(algebra);
-    Ok(hi + (1.0 + (query.min(algebra) - hi).exp2()).log2())
+    let range = -(RANGE_SUBSETS as f64);
+    let hi = query.max(algebra).max(range);
+    let ratio: f64 = [query, algebra, range]
+        .iter()
+        .map(|t| (t - hi).exp2())
+        .sum();
+    Ok(hi + ratio.log2())
 }
 
 fn check_matrix(d_out: usize, d_in: usize, len: usize) -> Result<usize, StarkError> {
@@ -88,8 +95,61 @@ fn check_matrix(d_out: usize, d_in: usize, len: usize) -> Result<usize, StarkErr
     code_len(d_in)
 }
 
-fn encode_row(row: &[i32], n: usize) -> Vec<Fp> {
-    let coeffs: Vec<Fp> = row.iter().map(|&v| Fp::from_i64(i64::from(v))).collect();
+trait Entry: Copy {
+    fn field(self) -> Fp;
+    fn add_masked(self, acc: &mut i64, mask: i64);
+}
+
+impl Entry for i32 {
+    fn field(self) -> Fp {
+        Fp::from_i64(i64::from(self))
+    }
+
+    fn add_masked(self, acc: &mut i64, mask: i64) {
+        *acc += i64::from(self) & mask;
+    }
+}
+
+fn range_bound(d_in: usize) -> u64 {
+    (d_in as u64) << 31
+}
+
+fn draw_subset_masks(tr: &mut Transcript, d_in: usize) -> Vec<i64> {
+    let mut masks = Vec::with_capacity(d_in * RANGE_SUBSETS);
+    for _ in 0..d_in {
+        let bytes = tr.squeeze_bytes();
+        masks.extend((0..RANGE_SUBSETS).map(|j| -i64::from((bytes[j / 8] >> (j % 8)) & 1)));
+    }
+    masks
+}
+
+fn subset_sums<T: Entry>(delta: &[T], d_in: usize, masks: &[i64]) -> Vec<i64> {
+    let mut out = Vec::with_capacity(delta.len() / d_in * RANGE_SUBSETS);
+    for row in delta.chunks_exact(d_in) {
+        let mut acc = [0i64; RANGE_SUBSETS];
+        for (&w, m) in row.iter().zip(masks.chunks_exact(RANGE_SUBSETS)) {
+            for (a, &mask) in acc.iter_mut().zip(m) {
+                w.add_masked(a, mask);
+            }
+        }
+        out.extend(acc);
+    }
+    out
+}
+
+fn absorb_range_sums(tr: &mut Transcript, sums: &[i64]) {
+    let bytes: Vec<u8> = sums.iter().flat_map(|v| v.to_le_bytes()).collect();
+    tr.absorb(&bytes);
+}
+
+struct LayerInput<'a, T> {
+    shape: LayerShape,
+    delta: &'a [T],
+    q: &'a [i32],
+}
+
+fn encode_row<T: Entry>(row: &[T], n: usize) -> Vec<Fp> {
+    let coeffs: Vec<Fp> = row.iter().map(|v| v.field()).collect();
     evaluate_coset_lde(&coeffs, n)
 }
 
@@ -108,13 +168,13 @@ fn hash_column(d_out: usize, col: usize, values: &[Fp]) -> Digest32 {
     *h.finalize().as_bytes()
 }
 
-fn column_tree(m: &DeltaMatrixRef<'_>) -> Result<MerkleTree, StarkError> {
-    let n = check_matrix(m.d_out, m.d_in, m.delta_row_major.len())?;
-    let mut hashers: Vec<blake3::Hasher> = (0..n).map(|c| column_hasher(m.d_out, c)).collect();
+fn column_tree<T: Entry>(d_out: usize, d_in: usize, delta: &[T]) -> Result<MerkleTree, StarkError> {
+    let n = check_matrix(d_out, d_in, delta.len())?;
+    let mut hashers: Vec<blake3::Hasher> = (0..n).map(|c| column_hasher(d_out, c)).collect();
     let mut bytes = Vec::with_capacity(HASH_BLOCK_ROWS * 8);
-    for block in m.delta_row_major.chunks(m.d_in * HASH_BLOCK_ROWS) {
+    for block in delta.chunks(d_in * HASH_BLOCK_ROWS) {
         let encoded: Vec<Vec<Fp>> = block
-            .chunks_exact(m.d_in)
+            .chunks_exact(d_in)
             .map(|row| encode_row(row, n))
             .collect();
         for (c, h) in hashers.iter_mut().enumerate() {
@@ -149,7 +209,13 @@ pub fn commit_full_delta(layers: &[DeltaMatrixRef<'_>]) -> Result<Digest32, Star
     }
     let roots = layers
         .iter()
-        .map(|m| Ok((m.d_out, m.d_in, column_tree(m)?.root())))
+        .map(|m| {
+            Ok((
+                m.d_out,
+                m.d_in,
+                column_tree(m.d_out, m.d_in, m.delta_row_major)?.root(),
+            ))
+        })
         .collect::<Result<Vec<_>, StarkError>>()?;
     Ok(delta_commitment(roots.into_iter()))
 }
@@ -198,13 +264,15 @@ fn draw_columns(tr: &mut Transcript, combinations: &[Vec<Fp>], n: usize) -> Vec<
     tr.draw_query_indices(COLUMN_QUERIES, n)
 }
 
-fn product_fits_field(d_in: usize, q_row_major: &[i32]) -> bool {
-    let max_q = q_row_major
-        .iter()
-        .map(|q| q.unsigned_abs())
-        .max()
-        .unwrap_or(0);
-    ((d_in as u128) << 31) * u128::from(max_q) < u128::from(GOLDILOCKS_P / 2)
+fn product_fits_field(d_in: usize, k: usize, q_row_major: &[i32]) -> bool {
+    let mut l1 = vec![0u128; k];
+    for row in q_row_major.chunks_exact(k) {
+        for (sum, q) in l1.iter_mut().zip(row) {
+            *sum += u128::from(q.unsigned_abs());
+        }
+    }
+    let widest = l1.into_iter().max().unwrap_or(0).max(1);
+    2 * u128::from(range_bound(d_in)) * widest < u128::from(GOLDILOCKS_P / 2)
 }
 
 fn residual_of(l: &LayerDeltaRef<'_>) -> Vec<i64> {
@@ -231,7 +299,7 @@ pub fn prove_bound_delta(
         if l.basis_rank_k == 0 || l.q_row_major.len() != l.d_in * l.basis_rank_k {
             return Err(fail("basis dimension mismatch"));
         }
-        if !product_fits_field(l.d_in, l.q_row_major) {
+        if !product_fits_field(l.d_in, l.basis_rank_k, l.q_row_major) {
             return Err(fail("basis can wrap the field"));
         }
     }
@@ -243,25 +311,38 @@ fn prove_with_residuals(
     layers: &[LayerDeltaRef<'_>],
     residuals: Vec<Vec<i64>>,
 ) -> Result<(Digest32, BoundMultiLayerProof), StarkError> {
+    let inputs: Vec<LayerInput<'_, i32>> = layers
+        .iter()
+        .map(|l| LayerInput {
+            shape: LayerShape {
+                d_out: l.d_out,
+                d_in: l.d_in,
+                basis_rank_k: l.basis_rank_k,
+            },
+            delta: l.delta_row_major,
+            q: l.q_row_major,
+        })
+        .collect();
+    prove_inputs(context, &inputs, residuals)
+}
+
+fn prove_inputs<T: Entry>(
+    context: &Digest32,
+    layers: &[LayerInput<'_, T>],
+    residuals: Vec<Vec<i64>>,
+) -> Result<(Digest32, BoundMultiLayerProof), StarkError> {
     if layers.is_empty() {
         return Err(fail("empty layer list"));
     }
     let mut trees = Vec::with_capacity(layers.len());
     let mut proofs = Vec::with_capacity(layers.len());
     for (l, residual) in layers.iter().zip(residuals) {
-        let tree = column_tree(&DeltaMatrixRef {
-            d_out: l.d_out,
-            d_in: l.d_in,
-            delta_row_major: l.delta_row_major,
-        })?;
+        let tree = column_tree(l.shape.d_out, l.shape.d_in, l.delta)?;
         proofs.push(BoundLayerProof {
-            shape: LayerShape {
-                d_out: l.d_out,
-                d_in: l.d_in,
-                basis_rank_k: l.basis_rank_k,
-            },
+            shape: l.shape,
             column_root: tree.root(),
             residual,
+            range_sums: Vec::new(),
             combinations: Vec::new(),
             columns: Vec::new(),
         });
@@ -272,20 +353,23 @@ fn prove_with_residuals(
             .iter()
             .map(|p| (p.shape.d_out, p.shape.d_in, p.column_root)),
     );
-    let bases: Vec<&[i32]> = layers.iter().map(|l| l.q_row_major).collect();
+    let bases: Vec<&[i32]> = layers.iter().map(|l| l.q).collect();
     let statement = statement_digest(context, &commitment, &proofs, &bases);
 
     for (idx, ((l, tree), proof)) in layers.iter().zip(&trees).zip(&mut proofs).enumerate() {
-        let n = code_len(l.d_in)?;
+        let n = code_len(l.shape.d_in)?;
         let mut tr = layer_transcript(&statement, idx);
-        let coefficients = draw_coefficients(&mut tr, l.d_out);
+        let masks = draw_subset_masks(&mut tr, l.shape.d_in);
+        proof.range_sums = subset_sums(l.delta, l.shape.d_in, &masks);
+        absorb_range_sums(&mut tr, &proof.range_sums);
+        let coefficients = draw_coefficients(&mut tr, l.shape.d_out);
         proof.combinations = coefficients
             .iter()
             .map(|s| {
-                let mut u = vec![Fp::ZERO; l.d_in];
-                for (&si, row) in s.iter().zip(l.delta_row_major.chunks_exact(l.d_in)) {
+                let mut u = vec![Fp::ZERO; l.shape.d_in];
+                for (&si, row) in s.iter().zip(l.delta.chunks_exact(l.shape.d_in)) {
                     for (ut, &w) in u.iter_mut().zip(row) {
-                        *ut = ut.add(si.mul(Fp::from_i64(i64::from(w))));
+                        *ut = ut.add(si.mul(w.field()));
                     }
                 }
                 u
@@ -295,11 +379,11 @@ fn prove_with_residuals(
         proof.columns = queries
             .iter()
             .map(|&c| ColumnOpening {
-                values: Vec::with_capacity(l.d_out),
+                values: Vec::with_capacity(l.shape.d_out),
                 path: tree.open(c),
             })
             .collect();
-        for row in l.delta_row_major.chunks_exact(l.d_in) {
+        for row in l.delta.chunks_exact(l.shape.d_in) {
             let encoded = encode_row(row, n);
             for (opening, &c) in proof.columns.iter_mut().zip(&queries) {
                 opening.values.push(encoded[c]);
@@ -330,7 +414,7 @@ fn check_layer_structure(
     {
         return Err(fail(format!("layer {idx} policy is malformed")));
     }
-    if !product_fits_field(shape.d_in, &policy.q_row_major) {
+    if !product_fits_field(shape.d_in, shape.basis_rank_k, &policy.q_row_major) {
         return Err(fail(format!("layer {idx} basis can wrap the field")));
     }
     if layer.shape != shape {
@@ -338,6 +422,7 @@ fn check_layer_structure(
     }
     let depth = n.trailing_zeros() as usize;
     if layer.residual.len() != shape.d_out * shape.basis_rank_k
+        || layer.range_sums.len() != shape.d_out * RANGE_SUBSETS
         || layer.combinations.len() != COMBINATIONS
         || layer
             .combinations
@@ -414,7 +499,16 @@ fn verify_layer(
         return Err(fail(format!("layer {idx} leak exceeds budget")));
     }
 
+    let bound = range_bound(lp.shape.d_in);
+    if layer.range_sums.iter().any(|z| z.unsigned_abs() > bound) {
+        return Err(fail(format!(
+            "layer {idx} delta entries exceed integer range"
+        )));
+    }
+
     let mut tr = layer_transcript(statement, idx);
+    let masks = draw_subset_masks(&mut tr, lp.shape.d_in);
+    absorb_range_sums(&mut tr, &layer.range_sums);
     let coefficients = draw_coefficients(&mut tr, lp.shape.d_out);
     let queries = draw_columns(&mut tr, &layer.combinations, n);
     for (s, u) in coefficients.iter().zip(&layer.combinations) {
@@ -439,6 +533,23 @@ fn verify_layer(
             if lhs != rhs {
                 return Err(fail(format!("layer {idx} Freivalds identity failed")));
             }
+        }
+        let mut lhs = [Fp::ZERO; RANGE_SUBSETS];
+        for (&ut, m) in u.iter().zip(masks.chunks_exact(RANGE_SUBSETS)) {
+            for (acc, &mask) in lhs.iter_mut().zip(m) {
+                if mask != 0 {
+                    *acc = acc.add(ut);
+                }
+            }
+        }
+        let mut rhs = [Fp::ZERO; RANGE_SUBSETS];
+        for (&si, sums) in s.iter().zip(layer.range_sums.chunks_exact(RANGE_SUBSETS)) {
+            for (acc, &z) in rhs.iter_mut().zip(sums) {
+                *acc = acc.add(si.mul(Fp::from_i64(z)));
+            }
+        }
+        if lhs != rhs {
+            return Err(fail(format!("layer {idx} range identity failed")));
         }
     }
     for (opening, &c) in layer.columns.iter().zip(&queries) {
@@ -548,6 +659,23 @@ mod tests {
         }
     }
 
+    impl Entry for Fp {
+        fn field(self) -> Fp {
+            self
+        }
+
+        fn add_masked(self, acc: &mut i64, mask: i64) {
+            if mask != 0 {
+                let v = Fp::from_i64(*acc).add(self).0;
+                *acc = if v > GOLDILOCKS_P / 2 {
+                    -((GOLDILOCKS_P - v) as i64)
+                } else {
+                    v as i64
+                };
+            }
+        }
+    }
+
     fn reason(r: Result<(), StarkError>) -> String {
         r.unwrap_err().to_string()
     }
@@ -598,6 +726,9 @@ mod tests {
         let statement = statement_digest(&CTX, &c, &p.layers, &bases);
         let n = code_len(D_IN).unwrap();
         let mut tr = layer_transcript(&statement, 17);
+        let masks = draw_subset_masks(&mut tr, D_IN);
+        p.layers[17].range_sums = subset_sums(&clean.deltas[17], D_IN, &masks);
+        absorb_range_sums(&mut tr, &p.layers[17].range_sums);
         let s = draw_coefficients(&mut tr, D_OUT);
         p.layers[17].combinations = s
             .iter()
@@ -617,12 +748,7 @@ mod tests {
             })
             .collect();
         let queries = draw_columns(&mut tr, &p.layers[17].combinations, n);
-        let m = DeltaMatrixRef {
-            d_out: D_OUT,
-            d_in: D_IN,
-            delta_row_major: &poisoned.deltas[17],
-        };
-        let tree = column_tree(&m).unwrap();
+        let tree = column_tree(D_OUT, D_IN, &poisoned.deltas[17]).unwrap();
         let rows: Vec<Vec<Fp>> = poisoned.deltas[17]
             .chunks_exact(D_IN)
             .map(|r| encode_row(r, n))
@@ -636,6 +762,91 @@ mod tests {
             .collect();
         assert!(reason(verify_bound_delta(&p, &CTX, &c, &policy))
             .contains("layer 17 combination disagrees with committed delta"));
+    }
+
+    #[test]
+    fn field_entries_outside_integer_range_are_rejected() {
+        let f = Fixture::new();
+        let half = GOLDILOCKS_P.div_ceil(2);
+        let mut q = vec![0i32; D_IN];
+        q[0] = 2;
+        let mut w = vec![Fp::ZERO; D_OUT * D_IN];
+        w[5 * D_IN] = Fp(half);
+        let shape = LayerShape {
+            d_out: D_OUT,
+            d_in: D_IN,
+            basis_rank_k: 1,
+        };
+        let mut e = vec![0i64; D_OUT];
+        e[5] = 1;
+        assert_eq!(Fp(half).mul(Fp(2)), Fp::ONE);
+        let input = LayerInput {
+            shape,
+            delta: &w,
+            q: &q,
+        };
+        let (c, p) = prove_inputs(&CTX, &[input], vec![e]).unwrap();
+        let policy = BoundDeltaPolicy {
+            layers: vec![BoundLayerPolicy {
+                shape,
+                q_row_major: q.clone(),
+            }],
+            ..f.policy(1)
+        };
+        assert!(reason(verify_bound_delta(&p, &CTX, &c, &policy))
+            .contains("layer 0 delta entries exceed integer range"));
+
+        let bound = range_bound(D_IN) as i64;
+        let mut clamped = p;
+        for z in &mut clamped.layers[0].range_sums {
+            *z = (*z).clamp(-bound, bound);
+        }
+        assert!(verify_bound_delta(&clamped, &CTX, &c, &policy).is_err());
+
+        let sums = |clear: bool| {
+            let mut tr = Transcript::new(b"neo.test.range");
+            let masks = draw_subset_masks(&mut tr, D_IN);
+            let mut row = vec![Fp::ZERO; D_IN];
+            row[0] = if clear { Fp::ONE } else { Fp(half) };
+            subset_sums(&row, D_IN, &masks)
+        };
+        let over = |v: Vec<i64>| v.iter().filter(|z| z.unsigned_abs() > bound as u64).count();
+        assert_eq!(over(sums(true)), 0);
+        assert!(over(sums(false)) > RANGE_SUBSETS / 4);
+    }
+
+    #[test]
+    fn extreme_i32_entries_stay_provable() {
+        let shape = LayerShape {
+            d_out: D_OUT,
+            d_in: D_IN,
+            basis_rank_k: 1,
+        };
+        let mut q = vec![0i32; D_IN];
+        q[0] = 1;
+        for v in [i32::MIN, i32::MAX] {
+            let mut w = vec![v; D_OUT * D_IN];
+            for row in w.chunks_exact_mut(D_IN) {
+                row[0] = 0;
+            }
+            let layer = LayerDeltaRef {
+                d_out: D_OUT,
+                d_in: D_IN,
+                basis_rank_k: 1,
+                delta_row_major: &w,
+                q_row_major: &q,
+            };
+            let (c, p) = prove_bound_delta(&CTX, &[layer]).unwrap();
+            let policy = BoundDeltaPolicy {
+                layers: vec![BoundLayerPolicy {
+                    shape,
+                    q_row_major: q.clone(),
+                }],
+                max_layer_leak_sq: 0,
+                max_row_leak_sq: 0,
+            };
+            verify_bound_delta(&p, &CTX, &c, &policy).unwrap();
+        }
     }
 
     #[test]

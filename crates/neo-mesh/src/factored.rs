@@ -14,6 +14,12 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BaseModelSpec {
+    pub root_hex: String,
+    pub tensor_names: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FactoredSpec {
     pub layer_shapes: Vec<LayerShape>,
     pub q_file: String,
@@ -24,6 +30,8 @@ pub struct FactoredSpec {
     pub max_layer_leak_sq: f64,
     pub max_layer_norm_sq: f64,
     pub compact_layer: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_model: Option<BaseModelSpec>,
 }
 
 #[derive(Clone, Debug)]
@@ -60,7 +68,15 @@ impl FactoredSpec {
         for v in [self.max_layer_leak_sq, self.max_layer_norm_sq] {
             buf.extend_from_slice(&v.to_le_bytes());
         }
-        hash_domain(b"neo.v4.factored_policy", &buf)
+        let Some(base) = &self.base_model else {
+            return hash_domain(b"neo.v4.factored_policy", &buf);
+        };
+        buf.extend_from_slice(&(base.tensor_names.len() as u64).to_le_bytes());
+        for text in std::iter::once(&base.root_hex).chain(&base.tensor_names) {
+            buf.extend_from_slice(&(text.len() as u64).to_le_bytes());
+            buf.extend_from_slice(text.as_bytes());
+        }
+        hash_domain(b"neo.v5.factored_policy", &buf)
     }
 
     pub fn basis_root(&self, compact_basis_bytes: &[u8]) -> Digest32 {

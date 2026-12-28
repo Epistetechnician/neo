@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+blake3.workspace = true
 hex.workspace = true
 neo-aggregator = { path = "../neo-aggregator" }
 neo-bisect = { path = "../neo-bisect" }

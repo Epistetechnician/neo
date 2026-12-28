@@ -35,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub mod final_weights;
+pub mod leak_rounding;
 
 #[derive(Debug, Error)]
 pub enum CliError {

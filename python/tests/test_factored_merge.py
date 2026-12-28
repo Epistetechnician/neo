@@ -176,6 +176,42 @@ def to_bf16(x: np.ndarray) -> np.ndarray:
     return (keep + ((rest > 0x8000) | ((rest == 0x8000) & (keep & 1 == 1)))).astype("<u2")
 
 
+def dot8(a: np.ndarray, b: np.ndarray) -> float:
+    lanes = [0.0] * 8
+    for i, x in enumerate((a * b).tolist()):
+        lanes[i % 8] += x
+    total = 0.0
+    for lane in lanes:
+        total += lane
+    return total
+
+
+def cancel_round(target: np.ndarray, q_int: np.ndarray) -> np.ndarray:
+    """Independent copy of the rounding in `docs/12`, one row at a time."""
+    q = q_int.astype(np.float64) * 2.0**-Q_SCALE
+    size = [dot8(r, r) for r in q]
+    out = np.empty(target.shape, dtype="<u2")
+    for row, t in enumerate(target):
+        bits = to_bf16(t)
+        exponent = (bits.astype(int) >> 7) & 0xFF
+        order = sorted(range(len(t)), key=lambda j: (-exponent[j], j))
+        err = from_bf16(bits) - t
+        leak = np.zeros(q.shape[1])
+        for e, r in zip(err, q, strict=True):
+            leak = leak + e * r
+        for weight, part in [(1e1, 1), (1e2, 1), (1e3, 4), (1e4, 4), (1e5, 4), (1e6, 4)]:
+            for j in order[len(order) - len(order) // part :]:
+                best = -weight * (dot8(leak, q[j]) - err[j] * size[j]) / (1.0 + weight * size[j])
+                reach = 8.0 * 2.0 ** (max(int(exponent[j]), 1) - 134)
+                new = to_bf16(np.array([t[j] + min(max(best, -reach), reach)]))
+                if new[0] != bits[j]:
+                    e = from_bf16(new)[0] - t[j]
+                    leak = leak + (e - err[j]) * q[j]
+                    err[j], bits[j] = e, new[0]
+        out[row] = bits
+    return out
+
+
 def from_bf16(x: np.ndarray) -> np.ndarray:
     return (x.astype(np.uint32) << 16).view(np.float32).astype(np.float64)
 
@@ -218,7 +254,8 @@ def test_final_weights_are_recomputed_and_any_other_weights_are_refused(tmp_path
         [rust_bin("neo_full_merge"), "--model-root", str(base)],
         capture_output=True, text=True, check=True,
     ).stdout.strip()
-    run_epoch(tmp_path, workers, bases, {"root_hex": root, "tensor_names": names})
+    model = {"root_hex": root, "tensor_names": names, "max_final_leak_sq": 1e-3}
+    run_epoch(tmp_path, workers, bases, model)
     updates, final = tmp_path / "receipt.updates", tmp_path / "final"
 
     def check(*options: object) -> str:
@@ -233,9 +270,11 @@ def test_final_weights_are_recomputed_and_any_other_weights_are_refused(tmp_path
 
     got = {**load_model(final / "a.safetensors"), **load_model(final / "b.safetensors")}
     merge = VerifiedMerge(tmp_path / "receipt.json", updates)
-    leaks = []
+    leaks, nearest = [], dict(got)
     for name, q, update in zip(names, bases, merge.layers(), strict=True):
-        assert (got[name] == to_bf16(from_bf16(start[name]) + update)).all()
+        target = from_bf16(start[name]) + update
+        nearest[name] = to_bf16(target)
+        assert (got[name] == cancel_round(target, np.rint(q * 2**Q_SCALE))).all()
         assert (got[name] != start[name]).any()
         change = from_bf16(got[name]) - from_bf16(start[name])
         leaks.append(np.square(change @ q).sum())
@@ -267,6 +306,8 @@ def test_final_weights_are_recomputed_and_any_other_weights_are_refused(tmp_path
         changed.flat[-1] ^= 1
         bad = variant(f"bad-{name}", {**got, name: changed})
         assert f"{name} is not base plus merge" in check("--base", base, "--final", bad)
+    plain = variant("plain", nearest)
+    assert "is not base plus merge" in check("--base", base, "--final", plain)
     reshaped = variant("reshaped", {**got, "embed": got["embed"].reshape(5, 7)})
     assert "is not base plus merge" in check("--base", base, "--final", reshaped)
     extra = variant("extra", {**got, "lm_head": got["embed"]})
@@ -276,7 +317,17 @@ def test_final_weights_are_recomputed_and_any_other_weights_are_refused(tmp_path
     shutil.copy(one_file / "model.safetensors", extra / "again.safetensors")
     assert "is in two files" in check("--base", base, "--final", extra)
 
+    strict = tmp_path / "strict"
+    strict.mkdir()
+    run_epoch(strict, workers, bases, {**model, "max_final_leak_sq": 0.0})
+    refused = full_merge(strict, strict / "receipt.updates", "--base", base)
+    assert refused.returncode != 0 and "after rounding, over the limit" in refused.stderr
+
     spec = json.loads((tmp_path / "spec.json").read_text())
+    spec["factored_delta"]["base_model"]["max_final_leak_sq"] = 1.0
+    (tmp_path / "spec.json").write_text(json.dumps(spec))
+    assert "different policy" in check("--base", base)
+    spec["factored_delta"]["base_model"]["max_final_leak_sq"] = 1e-3
     spec["factored_delta"]["base_model"]["tensor_names"].reverse()
     (tmp_path / "spec.json").write_text(json.dumps(spec))
     assert "different policy" in check("--base", base)

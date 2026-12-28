@@ -10,6 +10,9 @@
 //!    PQ signature) and raw delta vector; coordinator runs the full 7-stage admission pipeline
 //!    (`EpochAdmissions::admit` with `StarkUpdateProofEngine`) and replies with `Ack`.
 
+pub mod factored;
+
+use factored::{ArchivedUpdate, FactoredMode};
 use neo_aggregator::{
     AdmissionPolicy, AdmittedDelta, AggregationReceipt, AggregatorState, ClippedGossipConfig,
     EpochAdmissions, ProtectedBasisMatrix, SubmissionBundle, WorkerRegistration,
@@ -26,6 +29,7 @@ use neo_protocol::{
 use neo_stark::bound_delta::{
     prove_bound_delta, verify_bound_delta, BoundDeltaPolicy, BoundMultiLayerProof,
 };
+use neo_stark::factored_delta::FullMerge;
 use neo_stark::freivalds::LayerDeltaRef;
 use neo_stark::StarkUpdateProofEngine;
 use serde::{Deserialize, Serialize};
@@ -41,6 +45,7 @@ const IO_TIMEOUT: Duration = Duration::from_secs(60);
 #[derive(Clone, Debug)]
 pub enum FullDeltaMode {
     RequireBound(BoundDeltaPolicy),
+    RequireFactored(FactoredMode),
     LegacyCompactOnly,
 }
 
@@ -48,6 +53,7 @@ impl FullDeltaMode {
     pub fn label(&self) -> &'static str {
         match self {
             Self::RequireBound(_) => "bound-full-delta-v3",
+            Self::RequireFactored(_) => "exact-factored-v4",
             Self::LegacyCompactOnly => "legacy-compact-only",
         }
     }
@@ -60,6 +66,8 @@ pub struct EpochOutcome {
     pub rejected: usize,
     pub delta_soundness: &'static str,
     pub full_deltas: Vec<(Digest32, FullDeltaDeclaration)>,
+    pub full_merge: Option<FullMerge>,
+    pub archive: Vec<ArchivedUpdate>,
 }
 
 /// Owned per-layer quantized delta + basis slice used by a mesh worker to generate a live
@@ -77,6 +85,12 @@ pub struct LayerDeltaOwned {
 #[derive(Clone, Debug)]
 pub struct MultiLayerWitness {
     pub layers: Vec<LayerDeltaOwned>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum FullDeltaWitness<'a> {
+    Bound(&'a MultiLayerWitness),
+    Factored(&'a [u8]),
 }
 
 /// Domain-separated public binding digest tying a `MultiLayerFreivaldsProof` to a specific
@@ -125,6 +139,8 @@ pub enum MeshFrame {
         delta_values: Vec<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         full_delta_proof: Option<Box<BoundMultiLayerProof>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        factored_delta: Option<String>,
     },
     Ack {
         accepted: bool,
@@ -175,6 +191,7 @@ struct SharedCoordinatorState {
     admitted: Vec<AdmittedDelta>,
     rejected: Vec<(Digest32, String)>,
     full_deltas: Vec<(Digest32, FullDeltaDeclaration)>,
+    archive: Vec<ArchivedUpdate>,
 }
 
 /// Multi-peer TCP coordinator accepting PQ-authenticated worker connections, enforcing the
@@ -207,6 +224,7 @@ impl MeshEpochCoordinator {
                 admitted: Vec::new(),
                 rejected: Vec::new(),
                 full_deltas: Vec::new(),
+                archive: Vec::new(),
             })),
             full_delta_mode: None,
         })
@@ -250,7 +268,7 @@ impl MeshEpochCoordinator {
         for h in handles {
             let _ = h.join();
         }
-        let guard = self
+        let mut guard = self
             .state
             .lock()
             .map_err(|_| MeshError::Protocol("state lock poisoned".into()))?;
@@ -265,12 +283,27 @@ impl MeshEpochCoordinator {
                 &ClippedGossipConfig::default(),
             )
             .map_err(|e| MeshError::Protocol(e.to_string()))?;
+        let mut archive = std::mem::take(&mut guard.archive);
+        archive.sort_by_key(|u| u.envelope.worker_id);
+        let full_merge = match mode.as_ref() {
+            FullDeltaMode::RequireFactored(f) => {
+                if archive.len() != admitted_count {
+                    return Err(MeshError::Protocol(
+                        "an admitted worker has no archived full delta".into(),
+                    ));
+                }
+                Some(f.merge(&archive).map_err(MeshError::Protocol)?)
+            }
+            _ => None,
+        };
         Ok(EpochOutcome {
             receipt,
             admitted: admitted_count,
             rejected: rejected_count,
             delta_soundness: mode.label(),
             full_deltas: guard.full_deltas.clone(),
+            full_merge,
+            archive,
         })
     }
 }
@@ -281,11 +314,26 @@ fn check_full_delta(
     worker_id: &Digest32,
     envelope: &NeoDeltaEnvelope,
     proof: Option<&BoundMultiLayerProof>,
-) -> Result<(), String> {
+    factors: Option<&[u8]>,
+    sent: Vec<f64>,
+) -> Result<Vec<f64>, String> {
     let policy = match mode {
+        FullDeltaMode::RequireFactored(f) => {
+            if proof.is_some() {
+                return Err("factored epoch does not take a bound proof".into());
+            }
+            let bytes = factors.ok_or("missing mandatory factored delta")?;
+            if !sent.is_empty() {
+                return Err("factored epoch derives the compact values itself".into());
+            }
+            return f.check(envelope.full_delta.as_ref(), bytes);
+        }
+        _ if factors.is_some() => {
+            return Err("this epoch does not accept factored deltas".into());
+        }
         FullDeltaMode::LegacyCompactOnly => {
             return if envelope.full_delta.is_none() && proof.is_none() {
-                Ok(())
+                Ok(sent)
             } else {
                 Err("legacy compact-only epoch cannot admit a full-delta declaration".into())
             };
@@ -311,6 +359,7 @@ fn check_full_delta(
         &anchor.protected_basis_root,
     );
     verify_bound_delta(proof, &context, &declared.commitment, policy)
+        .map(|()| sent)
         .map_err(|e| format!("full-delta proof rejected: {e}"))
 }
 
@@ -414,51 +463,82 @@ fn handle_peer(
 
     // 3. Reveal frame + full 7-stage admission with 102-bit FRI STARK verification
     //    (+ optional mandatory live multi-layer Freivalds STARK verification across all L layers).
-    let (envelope, delta_values, full_delta_proof) = match read_frame(&mut stream)? {
+    let (envelope, delta_values, full_delta_proof, factored_delta) = match read_frame(&mut stream)?
+    {
         MeshFrame::Reveal {
             envelope,
             delta_values,
             full_delta_proof,
-        } => (envelope, delta_values, full_delta_proof),
+            factored_delta,
+        } => (envelope, delta_values, full_delta_proof, factored_delta),
         _ => return Err(MeshError::Protocol("expected Reveal".into())),
     };
-    if let Err(reason) = check_full_delta(
-        full_delta_mode,
-        anchor,
-        &peer_id,
-        &envelope,
-        full_delta_proof.as_deref(),
-    ) {
-        let mut guard = state
-            .lock()
-            .map_err(|_| MeshError::Protocol("lock poisoned".into()))?;
-        guard.rejected.push((peer_id, reason.clone()));
-        return write_frame(
-            &mut stream,
-            &MeshFrame::Ack {
-                accepted: false,
-                reason: Some(reason),
-            },
-        );
-    }
+    let checked = factored_delta
+        .as_deref()
+        .map(factored::decode_factors)
+        .transpose()
+        .and_then(|factors| {
+            check_full_delta(
+                full_delta_mode,
+                anchor,
+                &peer_id,
+                &envelope,
+                full_delta_proof.as_deref(),
+                factors.as_deref(),
+                delta_values,
+            )
+            .map(|compact| (factors, compact))
+        });
+    let (factors, delta_values) = match checked {
+        Ok(checked) => checked,
+        Err(reason) => {
+            let mut guard = state
+                .lock()
+                .map_err(|_| MeshError::Protocol("lock poisoned".into()))?;
+            guard.rejected.push((peer_id, reason.clone()));
+            return write_frame(
+                &mut stream,
+                &MeshFrame::Ack {
+                    accepted: false,
+                    reason: Some(reason),
+                },
+            );
+        }
+    };
     let blob: Vec<u8> = delta_values.iter().flat_map(|v| v.to_le_bytes()).collect();
     let engine = StarkUpdateProofEngine;
     let res = {
         let mut guard = state
             .lock()
             .map_err(|_| MeshError::Protocol("lock poisoned".into()))?;
-        let admit = guard.admissions.admit(
-            &engine,
-            &SubmissionBundle {
-                envelope: &envelope,
-                delta_blob_bytes: &blob,
-                delta_values: &delta_values,
-            },
-        );
+        let repeated = guard.admitted.iter().any(|a| a.worker_id == peer_id);
+        let admit = if repeated {
+            Err("worker was already admitted in this epoch".to_string())
+        } else if envelope.worker_id != peer_id {
+            Err("envelope worker_id does not match authenticated peer".to_string())
+        } else {
+            guard
+                .admissions
+                .admit(
+                    &engine,
+                    &SubmissionBundle {
+                        envelope: &envelope,
+                        delta_blob_bytes: &blob,
+                        delta_values: &delta_values,
+                    },
+                )
+                .map_err(|e| e.to_string())
+        };
         match admit {
             Ok((tau, trust)) => {
                 if let Some(full) = envelope.full_delta {
                     guard.full_deltas.push((peer_id, full));
+                }
+                if let Some(factors) = factors {
+                    guard.archive.push(ArchivedUpdate {
+                        envelope: *envelope,
+                        factors,
+                    });
                 }
                 guard.admitted.push(AdmittedDelta {
                     worker_id: peer_id,
@@ -468,8 +548,7 @@ fn handle_peer(
                 });
                 Ok(())
             }
-            Err(e) => {
-                let msg = e.to_string();
+            Err(msg) => {
                 guard.rejected.push((peer_id, msg.clone()));
                 Err(msg)
             }
@@ -533,9 +612,9 @@ pub fn submit_worker_with_multi_layer_over_tcp(
     wiregate_vec: Vec<f32>,
     measured_leak_sq: f64,
     measured_wire_drift: f64,
-    multi_layer: Option<&MultiLayerWitness>,
+    full_delta: Option<FullDeltaWitness<'_>>,
 ) -> Result<(bool, Option<String>), MeshError> {
-    let prepared = prepare_full_delta(anchor, kp, &delta_values, multi_layer)?;
+    let prepared = prepare_full_delta(anchor, kp, &delta_values, full_delta)?;
     let mut stream = TcpStream::connect_timeout(&addr, IO_TIMEOUT)?;
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
@@ -598,7 +677,7 @@ pub fn submit_worker_with_multi_layer_over_tls(
     wiregate_vec: Vec<f32>,
     measured_leak_sq: f64,
     measured_wire_drift: f64,
-    multi_layer: Option<&MultiLayerWitness>,
+    full_delta: Option<FullDeltaWitness<'_>>,
 ) -> Result<(bool, Option<String>), MeshError> {
     use rustls::pki_types::ServerName;
     use std::sync::Arc;
@@ -616,7 +695,7 @@ pub fn submit_worker_with_multi_layer_over_tls(
         .map_err(|e| MeshError::Protocol(format!("bad tls server name: {e}")))?;
     let conn = rustls::ClientConnection::new(Arc::new(config), name)
         .map_err(|e| MeshError::Protocol(format!("tls client init: {e}")))?;
-    let prepared = prepare_full_delta(anchor, kp, &delta_values, multi_layer)?;
+    let prepared = prepare_full_delta(anchor, kp, &delta_values, full_delta)?;
     let tcp = TcpStream::connect_timeout(&addr, IO_TIMEOUT)?;
     let _ = tcp.set_read_timeout(Some(IO_TIMEOUT));
     let _ = tcp.set_write_timeout(Some(IO_TIMEOUT));
@@ -635,19 +714,29 @@ pub fn submit_worker_with_multi_layer_over_tls(
     )
 }
 
-type PreparedFullDelta = (
-    Option<FullDeltaDeclaration>,
-    Option<Box<BoundMultiLayerProof>>,
-);
+#[derive(Default)]
+struct PreparedFullDelta {
+    declaration: Option<FullDeltaDeclaration>,
+    proof: Option<Box<BoundMultiLayerProof>>,
+    factors: Option<String>,
+}
 
 fn prepare_full_delta(
     anchor: &EpochAnchor,
     kp: &PqKeypair,
     delta_values: &[f64],
-    witness: Option<&MultiLayerWitness>,
+    witness: Option<FullDeltaWitness<'_>>,
 ) -> Result<PreparedFullDelta, MeshError> {
-    let Some(ml) = witness else {
-        return Ok((None, None));
+    let ml = match witness {
+        None => return Ok(PreparedFullDelta::default()),
+        Some(FullDeltaWitness::Factored(bytes)) => {
+            return Ok(PreparedFullDelta {
+                declaration: Some(factored::declare_factors(bytes).map_err(MeshError::Protocol)?),
+                proof: None,
+                factors: Some(factored::encode_factors(bytes)),
+            });
+        }
+        Some(FullDeltaWitness::Bound(ml)) => ml,
     };
     let blob: Vec<u8> = delta_values.iter().flat_map(|v| v.to_le_bytes()).collect();
     let context = multi_layer_mesh_public_digest(
@@ -673,7 +762,11 @@ fn prepare_full_delta(
         num_layers: refs.len() as u32,
         commitment,
     };
-    Ok((Some(declaration), Some(Box::new(proof))))
+    Ok(PreparedFullDelta {
+        declaration: Some(declaration),
+        proof: Some(Box::new(proof)),
+        factors: None,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -687,8 +780,13 @@ fn submit_on_stream<S: std::io::Read + std::io::Write>(
     wiregate_vec: Vec<f32>,
     measured_leak_sq: f64,
     measured_wire_drift: f64,
-    (full_delta, full_delta_proof): PreparedFullDelta,
+    prepared: PreparedFullDelta,
 ) -> Result<(bool, Option<String>), MeshError> {
+    let PreparedFullDelta {
+        declaration: full_delta,
+        proof: full_delta_proof,
+        factors: factored_delta,
+    } = prepared;
     let tier = anchor.assumption_tier;
     let h_dig = hello_signing_digest(anchor.epoch_id, tier, &nonce, &kp.signer_id());
     let h_sig = kp
@@ -800,8 +898,13 @@ fn submit_on_stream<S: std::io::Read + std::io::Write>(
         &mut stream,
         &MeshFrame::Reveal {
             envelope: Box::new(env),
-            delta_values,
+            delta_values: if factored_delta.is_some() {
+                Vec::new()
+            } else {
+                delta_values
+            },
             full_delta_proof,
+            factored_delta,
         },
     )?;
     match read_frame(&mut stream)? {
@@ -1173,7 +1276,7 @@ mod tests {
                     vec![1.01f32; WIREGATE_DIM],
                     1e-10,
                     0.05,
-                    witness.as_ref(),
+                    witness.as_ref().map(FullDeltaWitness::Bound),
                 )
                 .unwrap();
                 (ok, reason.unwrap_or_default())
@@ -1281,7 +1384,7 @@ mod tests {
         };
         let mode = FullDeltaMode::RequireBound(e.policy.clone());
         let check = |worker: &Digest32, env: &NeoDeltaEnvelope| {
-            check_full_delta(&mode, &e.anchor, worker, env, Some(&proof))
+            check_full_delta(&mode, &e.anchor, worker, env, Some(&proof), None, vec![])
         };
         check(&kp.signer_id(), &env).unwrap();
         assert!(check(&[5; 32], &env).is_err());
@@ -1296,5 +1399,208 @@ mod tests {
         assert!(check(&kp.signer_id(), &other_delta)
             .unwrap_err()
             .contains("different delta commitment"));
+    }
+
+    use crate::factored::{blake3_hex, FactoredSpec};
+    use neo_stark::factored_delta::{commit_factored_bytes, FactoredDelta, FactoredLayer};
+
+    const F_ROWS: usize = 4;
+    const F_COLS: usize = 8;
+
+    fn factored_mode() -> FactoredMode {
+        let mut q = [0i32; F_COLS * 2];
+        q[0] = 16;
+        q[3] = 16;
+        let raw: Vec<u8> = q.repeat(36).iter().flat_map(|v| v.to_le_bytes()).collect();
+        let spec = FactoredSpec {
+            layer_shapes: vec![
+                LayerShape {
+                    d_out: F_ROWS,
+                    d_in: F_COLS,
+                    basis_rank_k: 2,
+                };
+                36
+            ],
+            q_file: "q.bin".into(),
+            q_blake3_hex: blake3_hex(&raw),
+            scale_log2: 10,
+            q_scale_log2: 4,
+            max_rank: 2,
+            max_layer_leak_sq: 0.0,
+            max_layer_norm_sq: 0.05,
+            compact_layer: 35,
+        };
+        let mut other = raw.clone();
+        other[0] ^= 1;
+        assert!(spec.with_basis(&other, F_ROWS, F_COLS).is_err());
+        assert!(spec.with_basis(&raw, F_ROWS + 1, F_COLS).is_err());
+        spec.with_basis(&raw, F_ROWS, F_COLS).unwrap()
+    }
+
+    fn factored_update(seed: i16) -> FactoredDelta {
+        FactoredDelta {
+            scale_log2: 10,
+            layers: (0..36i16)
+                .map(|l| FactoredLayer {
+                    d_out: F_ROWS,
+                    d_in: F_COLS,
+                    rank: 2,
+                    b_row_major: (0..8).map(|i| (i + l + seed) % 5 - 2).collect(),
+                    a_row_major: (0..16)
+                        .map(|i| if i % 8 < 2 { 0 } else { (i + seed) % 7 - 3 })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+
+    struct Factored {
+        kp: u8,
+        compact: Vec<f64>,
+        bytes: Option<Vec<u8>>,
+    }
+
+    fn honest(kp: u8, seed: i16) -> Factored {
+        let d = factored_update(seed);
+        Factored {
+            kp,
+            compact: d.corner(35, F_ROWS, F_COLS).unwrap(),
+            bytes: Some(d.to_bytes().unwrap()),
+        }
+    }
+
+    fn factored_identities() -> Vec<PqPublicIdentity> {
+        (90..96u8)
+            .map(|s| PqKeypair::from_seed([s; 32]).public_identity().clone())
+            .collect()
+    }
+
+    fn run_factored(subs: &[Factored]) -> (Vec<(bool, String)>, EpochOutcome) {
+        let e = epoch36();
+        let policy = AdmissionPolicy::default();
+        let scale = policy.q31_scale;
+        let regs = factored_identities()
+            .into_iter()
+            .map(|identity| WorkerRegistration {
+                identity,
+                trust_weight: 1.0,
+            })
+            .collect();
+        let coord = MeshEpochCoordinator::bind("127.0.0.1:0", e.anchor.clone(), policy, regs)
+            .unwrap()
+            .with_full_delta_mode(FullDeltaMode::RequireFactored(factored_mode()));
+        let addr = coord.local_addr().unwrap();
+        let peers = subs.len();
+        let server =
+            std::thread::spawn(move || coord.serve_epoch(peers, F_ROWS * F_COLS, Some(&e.basis)));
+        let replies = subs
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let (ok, reason) = submit_worker_with_multi_layer_over_tcp(
+                    addr,
+                    &e.anchor,
+                    scale,
+                    &PqKeypair::from_seed([f.kp; 32]),
+                    [i as u8 + 1; 32],
+                    f.compact.clone(),
+                    vec![1.01f32; WIREGATE_DIM],
+                    1e-10,
+                    0.05,
+                    f.bytes.as_deref().map(FullDeltaWitness::Factored),
+                )
+                .unwrap();
+                (ok, reason.unwrap_or_default())
+            })
+            .collect();
+        (replies, server.join().unwrap().unwrap())
+    }
+
+    #[test]
+    fn factored_epoch_rejects_every_update_that_does_not_match_its_commitment_or_policy() {
+        let swapped = Factored {
+            compact: honest(91, 3).compact,
+            ..honest(91, 1)
+        };
+        let mut nudged = honest(92, 1);
+        nudged.compact[2] += 1.0 / 1024.0;
+        let missing = Factored {
+            bytes: None,
+            ..honest(93, 1)
+        };
+        let mut leaky = factored_update(1);
+        leaky.layers[17].a_row_major[0] = 1;
+        let leaky = Factored {
+            bytes: Some(leaky.to_bytes().unwrap()),
+            ..honest(94, 1)
+        };
+        let mut large = factored_update(1);
+        large.layers[3].b_row_major.fill(500);
+        let large = Factored {
+            bytes: Some(large.to_bytes().unwrap()),
+            ..honest(95, 1)
+        };
+        let (r, out) = run_factored(&[
+            honest(90, 1),
+            swapped,
+            nudged,
+            missing,
+            leaky,
+            large,
+            honest(90, 2),
+        ]);
+        assert!(r[0].0, "{}", r[0].1);
+        for (i, want) in [
+            (1, "ErrBlobDigest"),
+            (2, "ErrBlobDigest"),
+            (3, "missing mandatory factored delta"),
+            (4, "layer 17 leak"),
+            (5, "layer 3 norm"),
+            (6, "already admitted"),
+        ] {
+            assert!(!r[i].0 && r[i].1.contains(want), "{i}: {}", r[i].1);
+        }
+        assert_eq!((out.admitted, out.rejected), (1, 6));
+        assert_eq!(out.full_merge.unwrap().divisor, 1);
+    }
+
+    #[test]
+    fn archived_merge_is_recomputed_and_every_change_is_caught() {
+        let (r, out) = run_factored(&[honest(91, 2), honest(90, 1), honest(92, 4)]);
+        assert!(r.iter().all(|x| x.0), "{r:?}");
+        assert_eq!(out.delta_soundness, "exact-factored-v4");
+        let mode = factored_mode();
+        let ids = factored_identities();
+        let tier = AssumptionTier::T1LatticePq;
+        let check = |a: &[ArchivedUpdate]| mode.verify_archive(622, tier, &ids, a);
+        let merge = out.full_merge.clone().unwrap();
+        assert_eq!(check(&out.archive).unwrap(), merge);
+        assert_eq!(merge.divisor, 3);
+        assert_ne!(
+            check(&out.archive[..2]).unwrap().sum_digest,
+            merge.sum_digest
+        );
+
+        let mut twice = out.archive.clone();
+        twice[1] = twice[0].clone();
+        assert!(check(&twice).unwrap_err().contains("twice"));
+
+        let mut edited = out.archive.clone();
+        *edited[0].factors.last_mut().unwrap() ^= 1;
+        assert!(check(&edited).unwrap_err().contains("commitment"));
+
+        let other = factored_update(5).to_bytes().unwrap();
+        let mut forged = out.archive.clone();
+        forged[0].envelope.full_delta = Some(FullDeltaDeclaration {
+            num_layers: 36,
+            commitment: commit_factored_bytes(&other),
+        });
+        forged[0].factors = other;
+        assert!(check(&forged).unwrap_err().contains("signature"));
+        assert!(mode.verify_archive(623, tier, &ids, &out.archive).is_err());
+        assert!(mode
+            .verify_archive(622, tier, &ids[..1], &out.archive)
+            .unwrap_err()
+            .contains("unregistered"));
     }
 }

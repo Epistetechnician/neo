@@ -496,6 +496,9 @@ def govern_code(worker_results: list[dict]) -> dict:
         else:
             hash_failed.append(wi)
 
+    if hash_failed:
+        raise RuntimeError(f"delta hash mismatch, refusing to merge: {hash_failed}")
+
     merged_leak_sq = max(
         float(((merged_dw[li] @ q_base[li]) ** 2).sum().item()) for li in range(n_layers)
     )

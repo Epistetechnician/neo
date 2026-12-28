@@ -4,11 +4,13 @@
 //! signature to probe fail-closed rejection.
 
 use neo_custody::pq::{CustodyProvider, PqKeypair};
+use neo_mesh::factored::FactoredSpec;
 use neo_mesh::{
     read_frame, submit_worker_with_multi_layer_over_tcp, submit_worker_with_multi_layer_over_tls,
-    write_frame, LayerDeltaOwned, MeshFrame, MultiLayerWitness,
+    write_frame, FullDeltaWitness, LayerDeltaOwned, MeshFrame, MultiLayerWitness,
 };
 use neo_protocol::{hash_domain, AssumptionTier, EpochAnchor, EpochMode, PROTOCOL_VERSION};
+use neo_stark::factored_delta::FactoredDelta;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::net::TcpStream;
@@ -22,6 +24,12 @@ struct MeshSpec {
     wiregate_ref_centroid: Vec<f32>,
     leak_bound_b: f64,
     wire_bound_b: f64,
+    #[serde(default)]
+    d_out: usize,
+    #[serde(default)]
+    d_in: usize,
+    #[serde(default)]
+    factored_delta: Option<FactoredSpec>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -35,12 +43,15 @@ struct Submission {
     worker_seed: Option<u8>,
     nonce_byte: u8,
     coordinator_addr: String,
+    #[serde(default)]
     delta_values: Vec<f64>,
     wiregate_vec: Vec<f32>,
     measured_leak_sq: f64,
     measured_wire_drift: f64,
     #[serde(default)]
     multi_layer_deltas: Option<Vec<LayerDeltaOwned>>,
+    #[serde(default)]
+    factored_delta_file: Option<PathBuf>,
 }
 
 fn read_os_seed32() -> Result<[u8; 32], Box<dyn std::error::Error>> {
@@ -136,7 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let spec: MeshSpec = serde_json::from_str(&std::fs::read_to_string(&spec_path)?)?;
-    let sub: Submission = serde_json::from_str(&std::fs::read_to_string(&sub_path)?)?;
+    let mut sub: Submission = serde_json::from_str(&std::fs::read_to_string(&sub_path)?)?;
     let tier = AssumptionTier::T1LatticePq;
     let q_bytes: Vec<u8> = spec
         .q_row_major
@@ -149,7 +160,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assumption_tier: tier,
         mode: EpochMode::Normal,
         base_weights_root: hash_domain(b"neo.mesh.base", &spec.epoch_id.to_le_bytes()),
-        protected_basis_root: hash_domain(b"neo.mesh.basis", &q_bytes),
+        protected_basis_root: match &spec.factored_delta {
+            Some(f) => f.basis_root(&q_bytes),
+            None => hash_domain(b"neo.mesh.basis", &q_bytes),
+        },
         basis_rank_k: spec.basis_rank_k as u32,
         wiregate_procrustes_root: hash_domain(b"neo.mesh.proc", &spec.epoch_id.to_le_bytes()),
         wiregate_ref_centroid: spec.wiregate_ref_centroid.clone(),
@@ -200,12 +214,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    let factors = match (&spec.factored_delta, &sub.factored_delta_file) {
+        (Some(policy), Some(path)) => {
+            if !sub.delta_values.is_empty() || sub.multi_layer_deltas.is_some() {
+                return Err(
+                    "factored_delta_file replaces delta_values and multi_layer_deltas".into(),
+                );
+            }
+            let bytes = std::fs::read(path)?;
+            sub.delta_values = FactoredDelta::from_bytes(&bytes)?.corner(
+                policy.compact_layer,
+                spec.d_out,
+                spec.d_in,
+            )?;
+            Some(bytes)
+        }
+        (None, None) => None,
+        (Some(_), None) => return Err("spec requires factored_delta_file".into()),
+        (None, Some(_)) => return Err("spec has no factored_delta policy".into()),
+    };
     let kp = load_keypair(keyfile_path.as_ref(), sub.worker_seed)?;
     let q31_scale = neo_aggregator::admission::AdmissionPolicy::default().q31_scale;
     let ml_witness = sub
         .multi_layer_deltas
         .map(|layers| MultiLayerWitness { layers });
     let ml_layers = ml_witness.as_ref().map(|w| w.layers.len()).unwrap_or(0);
+    let witness = match (&factors, &ml_witness) {
+        (Some(bytes), _) => Some(FullDeltaWitness::Factored(bytes)),
+        (None, Some(ml)) => Some(FullDeltaWitness::Bound(ml)),
+        (None, None) => None,
+    };
     let (accepted, reason) = if host_is_dns {
         submit_worker_with_multi_layer_over_tls(
             addr,
@@ -218,7 +256,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sub.wiregate_vec,
             sub.measured_leak_sq,
             sub.measured_wire_drift,
-            ml_witness.as_ref(),
+            witness,
         )?
     } else {
         submit_worker_with_multi_layer_over_tcp(
@@ -231,7 +269,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sub.wiregate_vec,
             sub.measured_leak_sq,
             sub.measured_wire_drift,
-            ml_witness.as_ref(),
+            witness,
         )?
     };
     println!(

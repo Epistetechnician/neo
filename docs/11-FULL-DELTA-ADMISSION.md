@@ -4,7 +4,7 @@
 
 ## 1. What a coordinator now requires
 
-`neo_mesh_coordinator` refuses to start unless its spec has a `multi_layer_freivalds` policy or the operator passes `--legacy-compact-only`. With a policy, every `Reveal` must carry:
+`neo_mesh_coordinator` refuses to start unless its spec has a `factored_delta` policy ([12](12-EXACT-FACTORED-MERGE.md)), a `multi_layer_freivalds` policy, or the operator passes `--legacy-compact-only`. With a `multi_layer_freivalds` policy, every `Reveal` must carry:
 
 1. `envelope.full_delta = { num_layers, commitment }`, covered by the worker's PQ signature and by the phase-1 commit hash;
 2. a `BoundMultiLayerProof` (`crates/neo-stark/src/bound_delta.rs`) for exactly the layers, order and shapes in the policy, bound to that commitment and to `(epoch_id, worker_id, delta_blob_root, protected_basis_root)`.
@@ -19,6 +19,7 @@ Earlier envelopes have no `full_delta` field. Their signing digest and commit ha
 
 | Label | Where | Meaning |
 | :--- | :--- | :--- |
+| `exact-factored-v4` | mesh receipt | every admitted worker's factors were checked and merged exactly |
 | `bound-full-delta-v3` | mesh receipt | full-delta proof required for every admitted worker |
 | `bound-delta-v3` | `neo_verify` | every admitted record carries a bound proof |
 | `legacy-compact-only` | mesh receipt | nothing about the full delta was checked |
@@ -78,7 +79,7 @@ Synthetic matrices, one thread, release build, Apple M4 Max with 36 GiB RAM, oth
 
 ## 5. What is still not proved
 
-- **Compact values versus full delta.** The coordinator aggregates the compact `delta_values`. Nothing proves those were derived from the committed full delta.
-- **Fetched bytes.** The proof is about the committed, quantized matrix. Its integer leak bound does not depend on this step, but its link to real delta bytes does. Whoever merges a full delta must quantize the bytes they fetched, recompute `commit_full_delta`, and compare it with the admitted commitment. The archived 8B merge scripts check SHA-256 only and do not do this.
+- **Compact values versus full delta.** The coordinator aggregates the compact `delta_values`. Nothing proves those were derived from the committed full delta. Low-rank updates can use the [exact factored merge](12-EXACT-FACTORED-MERGE.md), which closes this gap.
+- **Fetched bytes.** The proof is about the committed, quantized matrix. Its integer leak bound does not depend on this step, but its link to real delta bytes does. Whoever merges a full delta must quantize the bytes they fetched, recompute `commit_full_delta`, and compare it with the admitted commitment. The archived 8B merge scripts check SHA-256 only and do not do this. They stop if it does not match.
 - **Declared measurements.** The FRI STARK inside `zk_proof` shows that the worker's declared leak and drift values are within budget. It does not show how they were measured. The v2 `wire_vals` input had the same limit and is no longer sent in full-delta proofs.
 - **Past epochs.** Epochs 622-624 checked 36 per-layer `16x64` slices with the v2 proof, not full `4096x12288` layers. No real-weight epoch has run with the v3 proof.

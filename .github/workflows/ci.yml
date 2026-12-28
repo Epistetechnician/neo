@@ -40,6 +40,9 @@ jobs:
           name: neo-cli-bins
           path: |
             target/debug/neo_b8_pqc_sign
+            target/debug/neo_full_merge
+            target/debug/neo_mesh_coordinator
+            target/debug/neo_mesh_worker
             target/debug/neo_node
             target/debug/neo_verify
           retention-days: 1
@@ -58,7 +61,7 @@ jobs:
           name: neo-cli-bins
           path: target/debug
       - name: Mark binaries executable
-        run: chmod +x target/debug/neo_b8_pqc_sign target/debug/neo_node target/debug/neo_verify
+        run: chmod +x target/debug/neo_*
       - name: Install Python test dependencies
         run: python -m pip install --upgrade pip pytest ruff numpy scipy
       - name: Run Ruff

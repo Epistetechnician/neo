@@ -13,6 +13,7 @@
 //!   and proven low-degree via multi-round FRI with BLAKE3 Merkle authentication paths.
 //! - Bound via Fiat-Shamir directly to `ZkNullSpacePublicInputs::canonical_digest()`.
 
+pub mod bound_delta;
 pub mod freivalds;
 
 use neo_custody::{NullSpaceProofWitness, UpdateProofEngine, ZkVerifyError};
@@ -84,6 +85,16 @@ impl Fp {
     }
 
     #[inline]
+    pub const fn from_i64(v: i64) -> Self {
+        let m = Self::new(v.unsigned_abs());
+        if v < 0 {
+            Self::ZERO.sub(m)
+        } else {
+            m
+        }
+    }
+
+    #[inline]
     pub const fn add(self, rhs: Self) -> Self {
         let s = (self.0 as u128) + (rhs.0 as u128);
         let r = if s >= GOLDILOCKS_P as u128 {
@@ -105,7 +116,21 @@ impl Fp {
 
     #[inline]
     pub const fn mul(self, rhs: Self) -> Self {
-        Self((((self.0 as u128) * (rhs.0 as u128)) % (GOLDILOCKS_P as u128)) as u64)
+        const EPS: u64 = 0xFFFF_FFFF;
+        let x = (self.0 as u128) * (rhs.0 as u128);
+        let hi = (x >> 64) as u64;
+        let (mut t, borrow) = (x as u64).overflowing_sub(hi >> 32);
+        if borrow {
+            t = t.wrapping_sub(EPS);
+        }
+        let (mut r, carry) = t.overflowing_add((hi & EPS) * EPS);
+        if carry {
+            r = r.wrapping_add(EPS);
+        }
+        if r >= GOLDILOCKS_P {
+            r -= GOLDILOCKS_P;
+        }
+        Self(r)
     }
 
     #[inline]
@@ -432,6 +457,16 @@ impl Transcript {
     pub(crate) fn draw_fp(&mut self) -> Fp {
         let b = self.squeeze_bytes();
         Fp::new(u64::from_le_bytes(b[0..8].try_into().unwrap()))
+    }
+
+    pub(crate) fn draw_fp_uniform(&mut self) -> Fp {
+        loop {
+            let b = self.squeeze_bytes();
+            let v = u64::from_le_bytes(b[0..8].try_into().unwrap());
+            if v < GOLDILOCKS_P {
+                return Fp(v);
+            }
+        }
     }
 
     fn draw_ext2(&mut self) -> Ext2 {
@@ -1266,6 +1301,29 @@ mod tests {
             wiregate_vec_q31: vec![12u32; WIREGATE_DIM],
             leak_bound_q31: 100_000,
             wire_bound_q31: 500_000,
+        }
+    }
+
+    #[test]
+    fn field_multiplication_matches_wide_remainder() {
+        let edge = [
+            0,
+            1,
+            2,
+            0xFFFF_FFFF,
+            0x1_0000_0000,
+            GOLDILOCKS_P / 2,
+            GOLDILOCKS_P - 2,
+            GOLDILOCKS_P - 1,
+        ];
+        let mut tr = Transcript::new(b"neo.test.mul");
+        let mut vals: Vec<Fp> = edge.iter().map(|&v| Fp(v)).collect();
+        vals.extend((0..400).map(|_| tr.draw_fp_uniform()));
+        for &a in &vals {
+            for &b in &vals {
+                let want = (u128::from(a.0) * u128::from(b.0)) % u128::from(GOLDILOCKS_P);
+                assert_eq!(u128::from(a.mul(b).0), want);
+            }
         }
     }
 

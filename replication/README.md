@@ -54,7 +54,8 @@ docker run --rm neo-replication
    bundle (`*_epoch_bundle.json`) so future real-weight runs are fully re-verifiable offline.
    The canonical CPU epoch committed in `artifacts/` **is** fully re-verifiable today.
 3. **The Freivalds/STARK proof in the H100 receipts binds to a 16×64 compact projection**,
-   not the raw 1.81B-parameter delta bits; closing that binding is open Phase 2 work.
+   not the raw 1.81B-parameter delta bits. Those v2 proofs also bind only their sampled rows, so
+   `neo_verify` labels them `legacy-v2-sampled-rows`. See `docs/11-FULL-DELTA-ADMISSION.md`.
 4. On-chain evidence is **testnet** (Base Sepolia), valueless by design.
 5. **B8/B9 offline recounts verify artifact integrity and internal consistency, not
    re-execution.** Re-running the 35B training/inference episodes requires a GPU

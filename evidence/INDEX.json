@@ -62,7 +62,7 @@
    "artifact": "benchmarks/b6_multihost_wan/epoch622_chain/governor_bundle_622.json.gz",
    "sha256": "db596f81919a958d76b180f618a4107a4fc6588dbf7bf0ba8290c96c3a612cd4",
    "claim_ceiling": "MachineAttestedReproduction",
-   "scope_note": "First certified multi-epoch real-weight 8B continual Promote: MATH holdout +8.28pp, reserve +6.97pp, EB LCB=+0.03079, core LCB=+0.01686, GSM8K retention drift -1.17pp, live 36-layer MultiLayerFreivaldsProof TCP admission, Base Sepolia settlement.",
+   "scope_note": "First certified multi-epoch real-weight 8B continual Promote: MATH holdout +8.28pp, reserve +6.97pp, EB LCB=+0.03079, core LCB=+0.01686, GSM8K retention drift -1.17pp, 36-layer v2 MultiLayerFreivaldsProof TCP admission over 16x64 per-layer slices, Base Sepolia settlement.",
    "embedded_decision": "Promote",
    "negative_results_preserved": []
   },

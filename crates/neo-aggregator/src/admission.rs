@@ -123,7 +123,7 @@ impl EpochAdmissions {
         let actual_commit = compute_commit_hash(
             &env.worker_id,
             env.epoch_id,
-            &env.delta_blob_root,
+            &env.commit_root(),
             &env.commit_nonce,
         );
         if &actual_commit != expected_commit {

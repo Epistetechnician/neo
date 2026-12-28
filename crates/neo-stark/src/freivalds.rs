@@ -1,24 +1,5 @@
 #![forbid(unsafe_code)]
-//! Fiat-Shamir Freivalds + Rademacher Full-Matrix Soundness for `neo-stark`.
-//!
-//! Closes the sketch-only STARK soundness gap:
-//! 1. The worker commits to ALL rows of the full-dimension weight delta `DeltaW in Z^{d_out x d_in}`
-//!    via a BLAKE3 Merkle tree (`delta_merkle_root`) and to the full protected basis `Q in Z^{d_in x k}`
-//!    (`basis_merkle_root`).
-//! 2. ONLY AFTER commitment, Fiat-Shamir derives:
-//!    - `FREIVALDS_PROJECTIONS` (`M = 8`) independent Rademacher vectors `r_m in {-1, +1}^{d_out}`
-//!      and Goldilocks algebraic challenge vectors `s_m in F_p^{d_out}`,
-//!    - `SPOT_AUDIT_ROWS` (`16`) random row indices `i_q in [0, d_out)` for full-row Merkle opening.
-//! 3. Prover computes:
-//!    - Rademacher-projected leak tensor `Y[m, j] = sum_i r_m[i] * (DeltaW * Q)[i, j]`
-//!      (whose expected squared Frobenius norm equals `M * ||DeltaW * Q||_F^2`),
-//!    - Exact Goldilocks Freivalds row-combinations `u_m = s_m^T * DeltaW in F_p^{d_in}` and
-//!      checks `u_m * Q == z_m in F_p^k`,
-//!    - A 102-bit Goldilocks+Ext2 FRI STARK (`NeoStarkProof`) proving the projected leak budget
-//!      and WireGate drift budget bound to the full-matrix commitment transcript.
-//! 4. A malicious worker who zeroes out a top-left sketch (e.g., rows `0..8`) while hiding poison
-//!    anywhere else in `DeltaW` cannot predict `r_m`, `s_m`, or the audited rows before committing
-//!    to `delta_merkle_root`, and is rejected fail-closed.
+//! Legacy v2 proofs, kept so archived receipts stay checkable. See docs/11-FULL-DELTA-ADMISSION.md in https://github.com/Epistetechnician/neo
 
 use crate::{
     prove_nullspace_budget_stark, verify_merkle, verify_nullspace_budget_stark, Fp, MerklePath,
@@ -27,6 +8,7 @@ use crate::{
 use neo_protocol::{hash_domain, Digest32};
 use serde::{Deserialize, Serialize};
 
+pub const LEGACY_SOUNDNESS_LABEL: &str = "legacy-v2-sampled-rows";
 pub const FREIVALDS_PROJECTIONS: usize = 8;
 pub const SPOT_AUDIT_ROWS: usize = 16;
 
@@ -885,5 +867,143 @@ mod tests {
             0
         )
         .is_err());
+    }
+
+    #[test]
+    fn full_delta_with_one_dishonest_row_passes_v2_and_fails_v3() {
+        use crate::bound_delta::{
+            prove_bound_delta, verify_bound_delta, BoundDeltaPolicy, BoundLayerPolicy, LayerShape,
+        };
+        const LAYERS: usize = 36;
+        let (d_out, d_in, k) = (256usize, 16usize, 2usize);
+        let digest = hash_domain(b"neo.test.v2_scope", b"full-delta");
+        let mut deltas = Vec::new();
+        let mut bases = Vec::new();
+        for _ in 0..LAYERS {
+            let (d, q) = honest_nullspace_fixture(d_out, d_in, k);
+            deltas.push(d);
+            bases.push(q);
+        }
+        let delta_roots = |deltas: &[Vec<i32>]| -> Vec<Digest32> {
+            deltas
+                .iter()
+                .map(|d| build_padded_row_tree(d_out, d_in, d).root())
+                .collect()
+        };
+        let basis_roots: Vec<Digest32> = bases
+            .iter()
+            .map(|q| hash_basis_matrix(d_in, k, q))
+            .collect();
+        let layer_commit = |roots: &[Digest32], l: usize| {
+            let agg = multi_layer_commit_digest(
+                &digest,
+                LAYERS,
+                &merkle_root_digests(roots),
+                &merkle_root_digests(&basis_roots),
+            );
+            commit_digest(
+                &layer_public_digest(&agg, l),
+                d_out,
+                d_in,
+                k,
+                &roots[l],
+                &basis_roots[l],
+            )
+        };
+        let row = 100usize;
+        let value = (50..)
+            .find(|&v| {
+                deltas[17][row * d_in] = v;
+                let roots = delta_roots(&deltas);
+                !derive_post_commit_challenges(&layer_commit(&roots, 17), d_out)
+                    .spot_rows
+                    .contains(&row)
+            })
+            .unwrap();
+        assert!(value >= 50);
+
+        let roots = delta_roots(&deltas);
+        let aggregate_delta_root = merkle_root_digests(&roots);
+        let aggregate_basis_root = merkle_root_digests(&basis_roots);
+        let multi_layer_commit = multi_layer_commit_digest(
+            &digest,
+            LAYERS,
+            &aggregate_delta_root,
+            &aggregate_basis_root,
+        );
+        let layer_proofs = (0..LAYERS)
+            .map(|l| {
+                let commit = layer_commit(&roots, l);
+                let tree = build_padded_row_tree(d_out, d_in, &deltas[l]);
+                let u = vec![vec![Fp::ZERO; d_in]; FREIVALDS_PROJECTIONS];
+                let z = vec![vec![Fp::ZERO; k]; FREIVALDS_PROJECTIONS];
+                let y = vec![0i32; FREIVALDS_PROJECTIONS * k];
+                let bind = compute_stark_binding_digest(&commit, &z, &y, 0);
+                let proof = FreivaldsFullMatrixProof {
+                    d_out,
+                    d_in,
+                    basis_rank_k: k,
+                    delta_merkle_root: roots[l],
+                    basis_q_root: basis_roots[l],
+                    full_commit_digest: commit,
+                    algebraic_u: u,
+                    algebraic_z: z,
+                    rademacher_y: y.clone(),
+                    spot_audits: derive_post_commit_challenges(&commit, d_out)
+                        .spot_rows
+                        .iter()
+                        .map(|&i| SpotRowAudit {
+                            row_idx: i,
+                            row_vals: deltas[l][i * d_in..(i + 1) * d_in].to_vec(),
+                            merkle_path: tree.open(i),
+                        })
+                        .collect(),
+                    max_row_leak_sq: 0,
+                    stark_proof: prove_nullspace_budget_stark(bind, &y, &[0; 8], 0, 100).unwrap(),
+                };
+                (l, proof)
+            })
+            .collect();
+        let v2 = MultiLayerFreivaldsProof {
+            num_layers: LAYERS,
+            layer_delta_roots: roots,
+            layer_basis_roots: basis_roots.clone(),
+            aggregate_delta_root,
+            aggregate_basis_root,
+            multi_layer_commit,
+            layer_proofs,
+        };
+        let q_refs: Vec<&[i32]> = bases.iter().map(Vec::as_slice).collect();
+        verify_multi_layer_nullspace_stark(&v2, &digest, &q_refs, 0, 100, 0).unwrap();
+
+        let refs: Vec<LayerDeltaRef<'_>> = deltas
+            .iter()
+            .zip(&bases)
+            .map(|(d, q)| LayerDeltaRef {
+                d_out,
+                d_in,
+                basis_rank_k: k,
+                delta_row_major: d,
+                q_row_major: q,
+            })
+            .collect();
+        let policy = BoundDeltaPolicy {
+            layers: bases
+                .iter()
+                .map(|q| BoundLayerPolicy {
+                    shape: LayerShape {
+                        d_out,
+                        d_in,
+                        basis_rank_k: k,
+                    },
+                    q_row_major: q.clone(),
+                })
+                .collect(),
+            max_layer_leak_sq: 0,
+            max_row_leak_sq: 0,
+        };
+        let (commitment, v3) = prove_bound_delta(&digest, &refs).unwrap();
+        let err = verify_bound_delta(&v3, &digest, &commitment, &policy).unwrap_err();
+        assert!(err.to_string().contains("layer 17"));
     }
 }

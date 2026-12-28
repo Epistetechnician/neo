@@ -127,6 +127,12 @@ pub struct DeltaCommitFrame {
     pub pq_sig: PqSignature,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FullDeltaDeclaration {
+    pub num_layers: u32,
+    pub commitment: Digest32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NeoDeltaEnvelope {
     pub epoch_id: u64,
@@ -143,7 +149,29 @@ pub struct NeoDeltaEnvelope {
     pub ef_residual_commit: Digest32,
     pub wiregate_vec: Vec<f32>,
     pub zk_proof: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_delta: Option<FullDeltaDeclaration>,
     pub pq_sig: PqSignature,
+}
+
+impl NeoDeltaEnvelope {
+    pub fn commit_root(&self) -> Digest32 {
+        delta_commit_root(&self.delta_blob_root, self.full_delta.as_ref())
+    }
+}
+
+pub fn delta_commit_root(
+    delta_blob_root: &Digest32,
+    full_delta: Option<&FullDeltaDeclaration>,
+) -> Digest32 {
+    let Some(full) = full_delta else {
+        return *delta_blob_root;
+    };
+    let mut buf = Vec::with_capacity(68);
+    buf.extend_from_slice(delta_blob_root);
+    buf.extend_from_slice(&full.num_layers.to_le_bytes());
+    buf.extend_from_slice(&full.commitment);
+    hash_domain(b"neo.v2.commit_root", &buf)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -351,6 +379,11 @@ pub fn envelope_signing_digest(env: &NeoDeltaEnvelope) -> Result<Digest32, Proto
         buf.extend_from_slice(&canonical_f32_bits(x)?);
     }
     buf.extend_from_slice(&zk_hash);
+    if let Some(full) = &env.full_delta {
+        buf.extend_from_slice(&full.num_layers.to_le_bytes());
+        buf.extend_from_slice(&full.commitment);
+        return Ok(hash_domain(b"neo.v2.envelope", &buf));
+    }
     Ok(hash_domain(b"neo.v1.envelope", &buf))
 }
 
@@ -481,6 +514,7 @@ mod tests {
             ef_residual_commit: [7u8; 32],
             wiregate_vec: vec![0.125f32; WIREGATE_DIM],
             zk_proof: vec![0xDE, 0xAD, 0xBE, 0xEF],
+            full_delta: None,
             pq_sig: PqSignature {
                 scheme: PqSignatureScheme::Ed25519MlDsa65,
                 signer_id: [1u8; 32],
@@ -489,5 +523,26 @@ mod tests {
                 slh_dsa_128f_sig: None,
             },
         }
+    }
+
+    #[test]
+    fn full_delta_declaration_is_signed_and_absent_means_v1() {
+        let v1 = sample_envelope();
+        assert_eq!(v1.commit_root(), v1.delta_blob_root);
+        assert!(!serde_json::to_string(&v1).unwrap().contains("full_delta"));
+        let mut v2 = v1.clone();
+        v2.full_delta = Some(FullDeltaDeclaration {
+            num_layers: 36,
+            commitment: [9; 32],
+        });
+        let mut other = v2.clone();
+        other.full_delta = Some(FullDeltaDeclaration {
+            num_layers: 35,
+            commitment: [9; 32],
+        });
+        let digests = [&v1, &v2, &other].map(|e| envelope_signing_digest(e).unwrap());
+        assert!(digests[0] != digests[1] && digests[1] != digests[2]);
+        assert_ne!(v2.commit_root(), v1.commit_root());
+        assert_ne!(v2.commit_root(), other.commit_root());
     }
 }

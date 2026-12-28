@@ -131,6 +131,7 @@ fn full_epoch_pipeline_commit_admit_aggregate_promote_attribute() {
             ef_residual_commit: [0x66; 32],
             wiregate_vec: wg_vec.clone(),
             zk_proof,
+            full_delta: None,
             pq_sig: frame.pq_sig.clone(),
         };
         let e_dig = envelope_signing_digest(&env).unwrap();

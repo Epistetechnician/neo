@@ -263,15 +263,24 @@ fn norm_sq(l: &FactoredLayer) -> i128 {
         .sum()
 }
 
-fn per_layer<T: Send>(
-    count: usize,
-    f: impl Fn(usize) -> Result<T, FactoredError> + Sync,
-) -> Result<Vec<T>, FactoredError> {
+pub fn sum_rows(parts: &[&FactoredLayer], mut f: impl FnMut(&[i64])) {
+    let Some(first) = parts.first() else { return };
+    let mut row = vec![0i64; first.d_in];
+    for r in 0..first.d_out {
+        row.fill(0);
+        for l in parts {
+            add_row(l, r, &mut row);
+        }
+        f(&row);
+    }
+}
+
+pub fn parallel_map<T: Send>(count: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let threads = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(MAX_THREADS)
         .min(count.max(1));
-    let mut slots: Vec<Option<Result<T, FactoredError>>> = (0..count).map(|_| None).collect();
+    let mut slots: Vec<Option<T>> = (0..count).map(|_| None).collect();
     std::thread::scope(|s| {
         for (start, chunk) in slots.chunks_mut(count.div_ceil(threads).max(1)).enumerate() {
             let (f, base) = (&f, start * count.div_ceil(threads).max(1));
@@ -282,10 +291,14 @@ fn per_layer<T: Send>(
             });
         }
     });
-    slots
-        .into_iter()
-        .map(|r| r.unwrap_or_else(|| fail("layer worker did not finish")))
-        .collect()
+    slots.into_iter().flatten().collect()
+}
+
+fn per_layer<T: Send>(
+    count: usize,
+    f: impl Fn(usize) -> Result<T, FactoredError> + Sync,
+) -> Result<Vec<T>, FactoredError> {
+    parallel_map(count, f).into_iter().collect()
 }
 
 impl FactoredPolicy {
@@ -379,19 +392,14 @@ impl FactoredPolicy {
                 return fail(format!("layer {i} merged rank is too large"));
             }
             let mut h = layer_hasher(i, p.shape.d_out, p.shape.d_in);
-            let mut row = vec![0i64; p.shape.d_in];
             let mut bytes = Vec::with_capacity(p.shape.d_in * 8);
-            for r in 0..p.shape.d_out {
-                row.fill(0);
-                for l in &layers {
-                    add_row(l, r, &mut row);
-                }
+            sum_rows(&layers, |row| {
                 bytes.clear();
-                for v in &row {
+                for v in row {
                     bytes.extend_from_slice(&v.to_le_bytes());
                 }
                 h.update(&bytes);
-            }
+            });
             let with_aq: Vec<_> = layers.iter().map(|&l| (l, a_times_q(l, p))).collect();
             let leak = leak_sq(&with_aq, p.shape.d_out, p.shape.basis_rank_k)?;
             let n = deltas.len() as f64;

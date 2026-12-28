@@ -1,9 +1,14 @@
+use neo_cli::final_weights::{final_weights, Model};
 use neo_custody::pq::{PqKeypair, PqPublicIdentity};
 use neo_mesh::factored::{ArchivedUpdate, FactoredSpec};
 use neo_protocol::AssumptionTier;
 use neo_stark::factored_delta::commit_factored_bytes;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+
+const USAGE: &str = "usage: neo_full_merge <mesh_spec.json> <mesh_receipt.json> <updates_dir> \
+[--base <dir> [--final <dir>] [--final-root <hex>] [--write <new_dir>]]
+       neo_full_merge --model-root <dir>";
 
 type Error = Box<dyn std::error::Error>;
 
@@ -60,11 +65,35 @@ fn read_archive(dir: &Path, admitted: &[Admitted]) -> Result<Vec<ArchivedUpdate>
 
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [spec_path, receipt_path, archive] = args.as_slice() else {
-        return Err(
-            "usage: neo_full_merge <mesh_spec.json> <mesh_receipt.json> <updates_dir>".into(),
-        );
+    if let [flag, dir] = args.as_slice() {
+        if flag == "--model-root" {
+            println!("{}", hex::encode(Model::open(Path::new(dir))?.root()?));
+            return Ok(());
+        }
+    }
+    let Some((paths, options)) = args.split_first_chunk::<3>() else {
+        return Err(USAGE.into());
     };
+    let [spec_path, receipt_path, archive] = paths;
+    let (mut base, mut published, mut write, mut expected) = (None, None, None, None);
+    for pair in options.chunks(2) {
+        let [flag, value] = pair else {
+            return Err(USAGE.into());
+        };
+        let slot = match flag.as_str() {
+            "--base" => &mut base,
+            "--final" => &mut published,
+            "--write" => &mut write,
+            "--final-root" => &mut expected,
+            _ => return Err(USAGE.into()),
+        };
+        if slot.replace(value.as_str()).is_some() {
+            return Err(format!("{flag} is given twice").into());
+        }
+    }
+    if base.is_none() && !options.is_empty() {
+        return Err("--final, --write and --final-root need --base".into());
+    }
     let spec_path = PathBuf::from(spec_path);
     let spec: Spec = serde_json::from_slice(&std::fs::read(&spec_path)?)?;
     let receipt: Receipt = serde_json::from_slice(&std::fs::read(receipt_path)?)?;
@@ -94,10 +123,35 @@ fn main() -> Result<(), Error> {
     {
         return Err("recomputed merge differs from the receipt".into());
     }
+    let mut roots = None;
+    if let Some(base) = base {
+        let model = spec
+            .factored_delta
+            .base_model
+            .as_ref()
+            .ok_or("spec does not name a base model")?;
+        let r = final_weights(
+            &mode,
+            &updates,
+            model,
+            Path::new(base),
+            published.map(Path::new),
+            write.map(Path::new),
+        )?;
+        if expected.is_some_and(|want| want != hex::encode(r.final_root)) {
+            return Err("recomputed final root differs from --final-root".into());
+        }
+        roots = Some(r);
+    }
     println!(
         "{}",
         serde_json::json!({
             "verified": true,
+            "base_root": roots.map(|r| hex::encode(r.base_root)),
+            "final_root": roots.map(|r| hex::encode(r.final_root)),
+            "final_max_layer_leak_sq": roots.map(|r| r.max_layer_leak_sq),
+            "final_max_layer_norm_sq": roots.map(|r| r.max_layer_norm_sq),
+            "published_weights_checked": published.is_some(),
             "epoch_id": spec.epoch_id,
             "workers": updates.len(),
             "layers": mode.policy.layers.len(),

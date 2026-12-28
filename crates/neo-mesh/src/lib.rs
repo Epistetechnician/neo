@@ -1429,6 +1429,7 @@ mod tests {
             max_layer_leak_sq: 0.0,
             max_layer_norm_sq: 0.05,
             compact_layer: 35,
+            base_model: None,
         };
         let mut other = raw.clone();
         other[0] ^= 1;

@@ -43,7 +43,7 @@ def make_worker(seed: int, bases: list[np.ndarray]) -> list[tuple[np.ndarray, np
     return out
 
 
-def run_epoch(ws: Path, workers: list[list[tuple[np.ndarray, np.ndarray]]], bases) -> None:
+def run_epoch(ws: Path, workers: list, bases: list[np.ndarray], base_model=None) -> None:
     raw_q = b"".join(np.rint(q * 2**Q_SCALE).astype("<i4").tobytes() for q in bases)
     (ws / "q.bin").write_bytes(raw_q)
     compact_q, _ = np.linalg.qr(bases[-1][:8, :2])
@@ -69,6 +69,8 @@ def run_epoch(ws: Path, workers: list[list[tuple[np.ndarray, np.ndarray]]], base
             "compact_layer": 2,
         },
     }
+    if base_model:
+        spec["factored_delta"]["base_model"] = base_model
     (ws / "spec.json").write_text(json.dumps(spec))
     coord = subprocess.Popen(
         [rust_bin("neo_mesh_coordinator"), "--spec", str(ws / "spec.json"),
@@ -106,10 +108,10 @@ def run_epoch(ws: Path, workers: list[list[tuple[np.ndarray, np.ndarray]]], base
         coord.wait()
 
 
-def full_merge(ws: Path, updates: Path) -> subprocess.CompletedProcess[str]:
+def full_merge(ws: Path, updates: Path, *options: object) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [rust_bin("neo_full_merge"), str(ws / "spec.json"), str(ws / "receipt.json"),
-         str(updates)],
+         str(updates), *map(str, options)],
         capture_output=True, text=True, timeout=60,
     )
 
@@ -166,3 +168,115 @@ def test_factors_round_trip_and_sums_are_exact_at_the_extremes() -> None:
         quantize(np.array([2.0]), 14)
     with pytest.raises(ValueError):
         quantize(np.array([np.nan]), 14)
+
+
+def to_bf16(x: np.ndarray) -> np.ndarray:
+    bits = x.astype(np.float32).view(np.uint32)
+    keep, rest = bits >> 16, bits & 0xFFFF
+    return (keep + ((rest > 0x8000) | ((rest == 0x8000) & (keep & 1 == 1)))).astype("<u2")
+
+
+def from_bf16(x: np.ndarray) -> np.ndarray:
+    return (x.astype(np.uint32) << 16).view(np.float32).astype(np.float64)
+
+
+def save_model(path: Path, tensors: dict[str, np.ndarray]) -> None:
+    header, at = {}, 0
+    for name, t in tensors.items():
+        spot = [at, at + t.nbytes]
+        header[name] = {"dtype": "BF16", "shape": list(t.shape), "data_offsets": spot}
+        at += t.nbytes
+    raw = json.dumps(header).encode()
+    body = b"".join(t.tobytes() for t in tensors.values())
+    path.write_bytes(len(raw).to_bytes(8, "little") + raw + body)
+
+
+def load_model(path: Path) -> dict[str, np.ndarray]:
+    raw = path.read_bytes()
+    size = int.from_bytes(raw[:8], "little")
+    out = {}
+    for name, t in json.loads(raw[8 : 8 + size]).items():
+        a, b = (8 + size + o for o in t["data_offsets"])
+        out[name] = np.frombuffer(raw[a:b], dtype="<u2").reshape(t["shape"]).copy()
+    return out
+
+
+def test_final_weights_are_recomputed_and_any_other_weights_are_refused(tmp_path: Path) -> None:
+    rng = np.random.default_rng(5)
+    bases = [np.linalg.qr(rng.normal(size=(d_in, K)))[0] for _, d_in in SHAPES]
+    workers = [make_worker(seed, bases) for seed in (1, 2, 3)]
+    names = [f"layers.{i}.down" for i in range(len(SHAPES))]
+    start = {n: to_bf16(rng.normal(size=s) * 0.02) for n, s in zip(names, SHAPES, strict=True)}
+    start["embed"] = to_bf16(rng.normal(size=(7, 5)))
+    base = tmp_path / "base"
+    base.mkdir()
+    save_model(base / "a.safetensors", {n: start[n] for n in ("embed", names[2])})
+    save_model(base / "b.safetensors", {n: start[n] for n in names[:2]})
+    for file in base.iterdir():
+        file.chmod(0o444)
+    root = subprocess.run(
+        [rust_bin("neo_full_merge"), "--model-root", str(base)],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    run_epoch(tmp_path, workers, bases, {"root_hex": root, "tensor_names": names})
+    updates, final = tmp_path / "receipt.updates", tmp_path / "final"
+
+    def check(*options: object) -> str:
+        done = full_merge(tmp_path, updates, *options)
+        return "" if done.returncode == 0 else done.stderr
+
+    done = full_merge(tmp_path, updates, "--base", base, "--write", final)
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    assert out["base_root"] == root != out["final_root"]
+    assert out["published_weights_checked"] is False
+
+    got = {**load_model(final / "a.safetensors"), **load_model(final / "b.safetensors")}
+    merge = VerifiedMerge(tmp_path / "receipt.json", updates)
+    leaks = []
+    for name, q, update in zip(names, bases, merge.layers(), strict=True):
+        assert (got[name] == to_bf16(from_bf16(start[name]) + update)).all()
+        assert (got[name] != start[name]).any()
+        change = from_bf16(got[name]) - from_bf16(start[name])
+        leaks.append(np.square(change @ q).sum())
+    assert (got["embed"] == start["embed"]).all()
+    assert out["final_max_layer_leak_sq"] == pytest.approx(max(leaks), rel=1e-4)
+    assert out["final_max_layer_leak_sq"] > out["max_layer_leak_sq"]
+
+    final_root = out["final_root"]
+    assert check("--base", base, "--final", final, "--final-root", final_root) == ""
+    assert "differs from --final-root" in check("--base", base, "--final-root", root)
+    assert "is not base plus merge" in check("--base", base, "--final", base)
+    assert "base model differs" in check("--base", final)
+    assert "File exists" in check("--base", base, "--write", final)
+    assert "need --base" in check("--final", final)
+
+    one_file = tmp_path / "one_file"
+    one_file.mkdir()
+    save_model(one_file / "model.safetensors", got)
+    assert check("--base", base, "--final", one_file) == ""
+
+    def variant(label: str, tensors: dict[str, np.ndarray]) -> Path:
+        path = tmp_path / label
+        path.mkdir()
+        save_model(path / "model.safetensors", tensors)
+        return path
+
+    for name in got:
+        changed = got[name].copy()
+        changed.flat[-1] ^= 1
+        bad = variant(f"bad-{name}", {**got, name: changed})
+        assert f"{name} is not base plus merge" in check("--base", base, "--final", bad)
+    reshaped = variant("reshaped", {**got, "embed": got["embed"].reshape(5, 7)})
+    assert "is not base plus merge" in check("--base", base, "--final", reshaped)
+    extra = variant("extra", {**got, "lm_head": got["embed"]})
+    assert "different tensor names" in check("--base", base, "--final", extra)
+    fewer = variant("fewer", {n: t for n, t in got.items() if n != "embed"})
+    assert "different tensor names" in check("--base", base, "--final", fewer)
+    shutil.copy(one_file / "model.safetensors", extra / "again.safetensors")
+    assert "is in two files" in check("--base", base, "--final", extra)
+
+    spec = json.loads((tmp_path / "spec.json").read_text())
+    spec["factored_delta"]["base_model"]["tensor_names"].reverse()
+    (tmp_path / "spec.json").write_text(json.dumps(spec))
+    assert "different policy" in check("--base", base)

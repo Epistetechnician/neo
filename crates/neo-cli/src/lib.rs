@@ -34,6 +34,8 @@ use neo_stark::StarkUpdateProofEngine;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod final_weights;
+
 #[derive(Debug, Error)]
 pub enum CliError {
     #[error("invalid epoch input: {0}")]

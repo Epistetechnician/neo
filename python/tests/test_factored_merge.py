@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import numpy as np
 import pytest
+from neo_worker.exact_epoch import run_mesh
 from neo_worker.factored_delta import (
     FactoredLayer,
     VerifiedMerge,
@@ -72,40 +72,10 @@ def run_epoch(ws: Path, workers: list, bases: list[np.ndarray], base_model=None)
     if base_model:
         spec["factored_delta"]["base_model"] = base_model
     (ws / "spec.json").write_text(json.dumps(spec))
-    coord = subprocess.Popen(
-        [rust_bin("neo_mesh_coordinator"), "--spec", str(ws / "spec.json"),
-         "--bind", "127.0.0.1:0", "--out", str(ws / "receipt.json")],
-        stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True,
-    )
-    try:
-        port = re.search(r"listening on 127\.0\.0\.1:(\d+)", coord.stderr.readline())[1]
-        for i, factors in enumerate(workers):
-            layers = [
-                FactoredLayer(quantize(b, B_SCALE), quantize(a, A_SCALE)) for b, a in factors
-            ]
-            (ws / f"w{i}.factors").write_bytes(encode(layers, B_SCALE + A_SCALE))
-            submission = {
-                "worker_seed": 21 + i,
-                "nonce_byte": i + 1,
-                "coordinator_addr": f"127.0.0.1:{port}",
-                "factored_delta_file": str(ws / f"w{i}.factors"),
-                "wiregate_vec": [0.05] * 64,
-                "measured_leak_sq": 1e-4,
-                "measured_wire_drift": 0.04,
-            }
-            (ws / f"sub{i}.json").write_text(json.dumps(submission))
-            done = subprocess.run(
-                [rust_bin("neo_mesh_worker"), "--spec", str(ws / "spec.json"),
-                 "--submission", str(ws / f"sub{i}.json")],
-                capture_output=True, text=True, timeout=60,
-            )
-            assert done.returncode == 0, done.stderr
-            reply = json.loads(done.stdout.splitlines()[-1])
-            assert reply["accepted"], reply
-        assert coord.wait(timeout=60) == 0, coord.stderr.read()
-    finally:
-        coord.kill()
-        coord.wait()
+    for i, factors in enumerate(workers):
+        layers = [FactoredLayer(quantize(b, B_SCALE), quantize(a, A_SCALE)) for b, a in factors]
+        (ws / f"w{i}.factors").write_bytes(encode(layers, B_SCALE + A_SCALE))
+    run_mesh(Path(rust_bin("neo_mesh_coordinator")).parent, ws)
 
 
 def full_merge(ws: Path, updates: Path, *options: object) -> subprocess.CompletedProcess[str]:

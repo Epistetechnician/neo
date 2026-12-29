@@ -118,7 +118,7 @@ The first 320 problems were run again with 512 tokens, also counting any final n
 | Marked answer within 192 tokens | 14.1% | 69.4% | +55.3 ± 5.7 points |
 | Any final number within 512 tokens | 78.1% | 72.8% | -5.3 ± 5.4 points |
 
-The update taught the model to answer briefly in the required format, and may have made it slightly worse at the problems. `exact_epoch.py` now reports both scores. The archived 8B GSM8K epochs used the same 192-token limit and marked answers. They have not been scored the second way, so their gains may have the same cause.
+The update taught the model to answer briefly in the required format, and may have made it slightly worse at the problems. `exact_epoch.py` now reports both scores. The archived 8B GSM8K epochs used the same 192-token limit and marked answers. Epoch 618 has since been scored the second way: the base model gets 87.5% and epoch 618 56.1%. Its gain had the same cause. See [`epoch618_recheck`](../benchmarks/b6_multihost_wan/epoch618_recheck/README.md). The other epochs have not been rechecked.
 
 Scores are in `benchmarks/b6_multihost_wan/epoch627_qwen3_1p7b/`.
 
@@ -134,4 +134,4 @@ Merging, signing and writing the final weights took 41 s. The largest layer leak
 - **Final weights.** Only `safetensors` weights are checked, and updated tensors must be `bfloat16`. Config, tokenizer and code files are not. The check does not show that the base model is a good one, only that it is the one named in the policy.
 - **Basis.** The leak is relative to the basis in the policy. Nothing here shows how that basis was chosen.
 - **Worker keys.** Both scripts here use development keys held by one operator, and sign after training. The signatures do not show that separate parties trained the updates.
-- **Archived epochs.** The Modal scripts for past epochs do not use this path. They now stop on a delta hash mismatch, where they used to record it and merge anyway. No promoted epoch had a mismatch.
+- **Archived epochs.** The Modal scripts for past epochs do not use this path. They now stop on a delta hash mismatch, where they used to record it and merge anyway. In epoch 618, worker 3's rebuilt update did not match its original hash. It was accepted because its LoRA-B file matched. The receipt records both hashes.

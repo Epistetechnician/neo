@@ -135,6 +135,133 @@ pub struct EpochReceiptBundle {
     pub coordinator_sig: PqSignature,
 }
 
+pub const DEV_COORDINATOR_SEED: Digest32 = [0xC0; 32];
+
+fn env_flag_enabled(name: &str) -> bool {
+    matches!(
+        std::env::var(name).ok().as_deref().map(str::trim),
+        Some("1" | "true" | "TRUE" | "yes" | "YES")
+    )
+}
+
+fn decode_seed_bytes(raw: &[u8]) -> Result<Digest32, CliError> {
+    let seed = if raw.len() == 32 {
+        let mut out = [0u8; 32];
+        out.copy_from_slice(raw);
+        out
+    } else {
+        let text = std::str::from_utf8(raw)
+            .map_err(|_| {
+                CliError::InvalidInput(
+                    "coordinator seed file must be 32 raw bytes or 64 hex chars".into(),
+                )
+            })?
+            .trim();
+        let decoded = hex::decode(text).map_err(|_| {
+            CliError::InvalidInput(
+                "coordinator seed file must be 32 raw bytes or 64 hex chars".into(),
+            )
+        })?;
+        if decoded.len() != 32 {
+            return Err(CliError::InvalidInput(
+                "coordinator seed must decode to exactly 32 bytes".into(),
+            ));
+        }
+        let mut out = [0u8; 32];
+        out.copy_from_slice(&decoded);
+        out
+    };
+    if seed == DEV_COORDINATOR_SEED {
+        return Err(CliError::InvalidInput(
+            "refusing hardcoded dev coordinator seed".into(),
+        ));
+    }
+    if seed.iter().all(|b| *b == seed[0]) {
+        return Err(CliError::InvalidInput(
+            "refusing degenerate constant coordinator seed".into(),
+        ));
+    }
+    Ok(seed)
+}
+
+pub fn load_coordinator_keypair_from_seed_file(
+    path: &std::path::Path,
+) -> Result<PqKeypair, CliError> {
+    let meta = std::fs::symlink_metadata(path).map_err(|e| {
+        CliError::InvalidInput(format!(
+            "failed to stat coordinator seed {}: {e}",
+            path.display()
+        ))
+    })?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(CliError::InvalidInput(format!(
+            "coordinator seed {} must be a regular non-symlink file",
+            path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err(CliError::InvalidInput(format!(
+                "coordinator seed {} must not be group/world accessible (expected 0600 or 0400)",
+                path.display()
+            )));
+        }
+    }
+    let raw = std::fs::read(path).map_err(|e| {
+        CliError::InvalidInput(format!(
+            "failed to read coordinator seed {}: {e}",
+            path.display()
+        ))
+    })?;
+    let seed = decode_seed_bytes(&raw)?;
+    Ok(PqKeypair::from_seed(seed))
+}
+
+pub fn resolve_coordinator_keypair() -> Result<PqKeypair, CliError> {
+    let require_pinned = env_flag_enabled("NEO_REQUIRE_PINNED_COORDINATOR");
+    match std::env::var("NEO_COORDINATOR_SEED_FILE") {
+        Ok(raw) if !raw.trim().is_empty() => {
+            load_coordinator_keypair_from_seed_file(std::path::Path::new(raw.trim()))
+        }
+        _ if require_pinned => Err(CliError::InvalidInput(
+            "NEO_COORDINATOR_SEED_FILE is required when NEO_REQUIRE_PINNED_COORDINATOR is set"
+                .into(),
+        )),
+        _ => Ok(PqKeypair::from_seed(DEV_COORDINATOR_SEED)),
+    }
+}
+
+pub fn verify_pinned_coordinator_ed25519_pk(
+    bundle: &EpochReceiptBundle,
+    expected_pk_hex: &str,
+) -> Result<(), CliError> {
+    let expected = hex::decode(expected_pk_hex.trim()).map_err(|_| {
+        CliError::VerificationFailed("NEO_PINNED_COORDINATOR_ED25519_PK must be valid hex".into())
+    })?;
+    if expected.len() != 32 {
+        return Err(CliError::VerificationFailed(
+            "NEO_PINNED_COORDINATOR_ED25519_PK must be 32 bytes (64 hex chars)".into(),
+        ));
+    }
+    let dev_pk = PqKeypair::from_seed(DEV_COORDINATOR_SEED)
+        .public_identity()
+        .ed25519_pk
+        .clone();
+    if expected == dev_pk {
+        return Err(CliError::VerificationFailed(
+            "refusing hardcoded dev coordinator Ed25519 public key".into(),
+        ));
+    }
+    if bundle.coordinator_identity.ed25519_pk != expected {
+        return Err(CliError::VerificationFailed(
+            "coordinator Ed25519 public key does not match pinned key".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub const BOUND_DELTA_LABEL: &str = "bound-delta-v3";
 
 impl EpochReceiptBundle {
@@ -624,7 +751,7 @@ pub fn execute_epoch(req: &EpochRunRequest) -> Result<EpochReceiptBundle, CliErr
 
     let freivalds_epoch_root = hash_domain(b"neo.v2.freivalds.epoch_root", &freivalds_root_acc);
 
-    let coord_kp = PqKeypair::from_seed([0xC0; 32]);
+    let coord_kp = resolve_coordinator_keypair()?;
     let mut bundle = EpochReceiptBundle {
         protocol_version: PROTOCOL_VERSION,
         anchor,
@@ -774,7 +901,7 @@ pub fn execute_epoch_with_pq_agg_prover(
     }
     bundle.pq_sig_agg_receipt = Some(resp.receipt);
 
-    let coord_kp = PqKeypair::from_seed([0xC0; 32]);
+    let coord_kp = resolve_coordinator_keypair()?;
     let digest = compute_bundle_digest(&bundle);
     bundle.bundle_digest = digest;
     bundle.coordinator_sig = coord_kp
@@ -1156,7 +1283,7 @@ mod tests {
                 r
             };
 
-        let coord_kp = PqKeypair::from_seed([0xC0; 32]);
+        let coord_kp = PqKeypair::from_seed(DEV_COORDINATOR_SEED);
         let resign = |b: &mut EpochReceiptBundle| {
             let dig = compute_bundle_digest(b);
             b.bundle_digest = dig;
@@ -1250,5 +1377,77 @@ mod tests {
         assert!(verify_epoch_bundle(&pk_tampered).is_err());
         resign(&mut pk_tampered);
         assert!(verify_epoch_bundle(&pk_tampered).is_err());
+    }
+
+    #[test]
+    fn coordinator_seed_file_validation_and_pin_enforcement() {
+        let dir = std::env::temp_dir().join(format!("neo-coord-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let good_hex_path = dir.join("good_hex.seed");
+        let good_seed: Digest32 = [
+            0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+            0x77, 0x88, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10, 0x01, 0x23, 0x45, 0x67,
+            0x89, 0xab, 0xcd, 0xef,
+        ];
+        std::fs::write(&good_hex_path, format!("{}\n", hex::encode(good_seed))).unwrap();
+        let raw_path = dir.join("good_raw.seed");
+        std::fs::write(&raw_path, good_seed).unwrap();
+        let dev_path = dir.join("dev.seed");
+        std::fs::write(
+            &dev_path,
+            format!("{}\n", hex::encode(DEV_COORDINATOR_SEED)),
+        )
+        .unwrap();
+        let zero_path = dir.join("zero.seed");
+        std::fs::write(&zero_path, [0u8; 32]).unwrap();
+        let open_path = dir.join("open.seed");
+        std::fs::write(&open_path, good_seed).unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for p in [&good_hex_path, &raw_path, &dev_path, &zero_path] {
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            std::fs::set_permissions(&open_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(load_coordinator_keypair_from_seed_file(&open_path).is_err());
+
+            let link_path = dir.join("link.seed");
+            std::os::unix::fs::symlink(&good_hex_path, &link_path).unwrap();
+            assert!(load_coordinator_keypair_from_seed_file(&link_path).is_err());
+        }
+
+        let kp_hex = load_coordinator_keypair_from_seed_file(&good_hex_path).unwrap();
+        let kp_raw = load_coordinator_keypair_from_seed_file(&raw_path).unwrap();
+        assert_eq!(
+            kp_hex.public_identity().ed25519_pk,
+            kp_raw.public_identity().ed25519_pk
+        );
+        assert!(load_coordinator_keypair_from_seed_file(&dev_path).is_err());
+        assert!(load_coordinator_keypair_from_seed_file(&zero_path).is_err());
+
+        let mut bundle = execute_epoch(&sample_request()).unwrap();
+        let dev_pk_hex = hex::encode(&bundle.coordinator_identity.ed25519_pk);
+        assert!(verify_pinned_coordinator_ed25519_pk(&bundle, &dev_pk_hex).is_err());
+
+        bundle.coordinator_identity = kp_hex.public_identity().clone();
+        let digest = compute_bundle_digest(&bundle);
+        bundle.bundle_digest = digest;
+        bundle.coordinator_sig = kp_hex
+            .sign_for_tier(bundle.anchor.assumption_tier, &digest)
+            .unwrap();
+        let good_pk_hex = hex::encode(&kp_hex.public_identity().ed25519_pk);
+        assert!(verify_epoch_bundle(&bundle).is_ok());
+        assert!(verify_pinned_coordinator_ed25519_pk(&bundle, &good_pk_hex).is_ok());
+        let other_pk_hex = hex::encode(
+            &PqKeypair::from_seed([0x5A; 32])
+                .public_identity()
+                .ed25519_pk,
+        );
+        assert!(verify_pinned_coordinator_ed25519_pk(&bundle, &other_pk_hex).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

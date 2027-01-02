@@ -4,7 +4,8 @@ use std::fs;
 use std::process::ExitCode;
 
 use neo_cli::{
-    verify_epoch_bundle, verify_epoch_bundle_with_pq_agg, EpochReceiptBundle, BOUND_DELTA_LABEL,
+    verify_epoch_bundle, verify_epoch_bundle_with_pq_agg, verify_pinned_coordinator_ed25519_pk,
+    EpochReceiptBundle, BOUND_DELTA_LABEL,
 };
 use neo_custody::{
     AppleSepAnchorBundle, AppleSepAnchorVerifier, ExternalCommandAppleSepVerifier,
@@ -129,6 +130,33 @@ fn main() -> ExitCode {
     if let Err(e) = result {
         eprintln!("REJECTED: {e}");
         return ExitCode::from(1);
+    }
+
+    let pinned_pk = std::env::var("NEO_PINNED_COORDINATOR_ED25519_PK")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let require_pinned = matches!(
+        std::env::var("NEO_REQUIRE_PINNED_COORDINATOR")
+            .ok()
+            .as_deref()
+            .map(str::trim),
+        Some("1" | "true" | "TRUE" | "yes" | "YES")
+    );
+    match pinned_pk {
+        Some(ref pk_hex) => {
+            if let Err(e) = verify_pinned_coordinator_ed25519_pk(&bundle, pk_hex) {
+                eprintln!("REJECTED: {e}");
+                return ExitCode::from(1);
+            }
+        }
+        None if require_pinned => {
+            eprintln!(
+                "REJECTED: NEO_PINNED_COORDINATOR_ED25519_PK is required when NEO_REQUIRE_PINNED_COORDINATOR is set"
+            );
+            return ExitCode::from(1);
+        }
+        None => {}
     }
 
     let delta_soundness = bundle.delta_soundness();

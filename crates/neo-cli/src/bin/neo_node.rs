@@ -3,7 +3,9 @@
 use std::fs;
 use std::process::ExitCode;
 
-use neo_cli::{execute_epoch, execute_epoch_with_pq_agg_prover, EpochRunRequest};
+use neo_cli::{
+    execute_epoch, execute_epoch_with_pq_agg_prover, resolve_coordinator_keypair, EpochRunRequest,
+};
 
 struct CliArgs<'a> {
     request_path: &'a str,
@@ -54,12 +56,24 @@ fn parse_args(args: &[String]) -> Result<CliArgs<'_>, String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() == 2 && args[1] == "--print-coordinator-pubkey" {
+        return match resolve_coordinator_keypair() {
+            Ok(kp) => {
+                println!("{}", hex::encode(&kp.public_identity().ed25519_pk));
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("failed to resolve coordinator keypair: {e}");
+                ExitCode::from(1)
+            }
+        };
+    }
     let cli = match parse_args(&args) {
         Ok(c) => c,
         Err(msg) => {
             eprintln!("{msg}");
             eprintln!(
-                "Usage: neo_node <request.json> <receipt_bundle.json> [--pq-agg-prover-cmd <prover_bin> [--pq-agg-regime <FullProvenJohnson128|L1L2ProvenJohnson128|Conjectured128>]]"
+                "Usage: neo_node <request.json> <receipt_bundle.json> [--pq-agg-prover-cmd <prover_bin> [--pq-agg-regime <FullProvenJohnson128|L1L2ProvenJohnson128|Conjectured128>]] | neo_node --print-coordinator-pubkey"
             );
             return ExitCode::from(2);
         }
